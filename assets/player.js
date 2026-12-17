@@ -7,17 +7,10 @@
 
   const videoEl = document.getElementById("videoPlayer");
   const statusEl = document.getElementById("playerStatus");
-  const sourceModeBadge = document.getElementById("sourceModeBadge");
   const clipCountBadge = document.getElementById("clipCountBadge");
   const clipTitleEl = document.getElementById("clipTitle");
   const clipDescEl = document.getElementById("clipDescription");
-  const metaSourceModeEl = document.getElementById("metaSourceMode");
-  const metaBufferEl = document.getElementById("metaBuffer");
-  const metaResolutionEl = document.getElementById("metaResolution");
   const metaDurationEl = document.getElementById("metaDuration");
-  const metaSegmentsEl = document.getElementById("metaSegments");
-  const metaSizeEl = document.getElementById("metaSize");
-  const metaSourceEl = document.getElementById("metaSource");
   const clipTagsEl = document.getElementById("clipTags");
   const playlistEl = document.getElementById("playlistContainer");
   const searchInput = document.getElementById("searchInput");
@@ -26,7 +19,6 @@
   const autoNextToggle = document.getElementById("autoNextToggle");
   const qualitySelect = document.getElementById("qualitySelect");
   const copyLinkBtn = document.getElementById("copyLinkBtn");
-  const protocolNotice = document.getElementById("protocolNotice");
 
   const isFileProtocol = window.location.protocol === "file:";
   const host = window.location.hostname;
@@ -45,10 +37,6 @@
   let activeClipId = null;
   let hlsInstance = null;
   let loadToken = 0;
-
-  if (isFileProtocol) {
-    protocolNotice.classList.remove("hidden");
-  }
 
   function encodePath(relPath) {
     return relPath
@@ -77,14 +65,6 @@
 
   function isExternalDataRepo(clip) {
     return Boolean(clip.repo && clip.repo.toLowerCase() !== MAIN_REPO_FULL.toLowerCase());
-  }
-
-  function setModeBadge(mode, detail = "") {
-    const isLocal = mode === "LOKAL";
-    sourceModeBadge.textContent = isLocal ? "● LOKAL" : "● REPO";
-    sourceModeBadge.classList.toggle("mode-local", isLocal);
-    sourceModeBadge.classList.toggle("mode-repo", !isLocal);
-    metaSourceModeEl.textContent = `Sumber: ${detail || mode}`;
   }
 
   function withCacheBust(url) {
@@ -127,36 +107,29 @@
     }
   }
 
-  /**
-   * Cek sumber stream (mendukung multi-repo filem-data-1, filem-data-2, ...):
-   * - Jika dijalankan lokal (localhost/LAN) dan file lokal ada -> play LOKAL
-   * - Jika file lokal sudah dihapus / dijalankan di GitHub Pages / file:// -> play dari REPO (remoteUrl)
-   */
   async function resolveStream(clip) {
     const localUrl = toLocalUrl(clip.src);
     const remoteUrl = getRemoteStreamUrl(clip);
-    const repoLabel = clip.repo || MAIN_REPO_FULL;
 
     if (isFileProtocol) {
-      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
+      return remoteUrl;
     }
 
     if (isLocalHost) {
       if (await urlExists(localUrl)) {
-        return { url: localUrl, mode: "LOKAL", detail: "Lokal (server lokal)" };
+        return localUrl;
       }
-      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
+      return remoteUrl;
     }
 
-    // Dijalankan di GitHub Pages / web hosting
     if (isExternalDataRepo(clip)) {
-      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
+      return remoteUrl;
     }
 
     if (await urlExists(localUrl)) {
-      return { url: localUrl, mode: "REPO", detail: `Repo Pages (${repoLabel})` };
+      return localUrl;
     }
-    return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
+    return remoteUrl;
   }
 
   function resolveThumbnailUrl(clip) {
@@ -187,13 +160,17 @@
 
   function renderTags(tags) {
     clipTagsEl.innerHTML = "";
-    if (!Array.isArray(tags) || tags.length === 0) return;
+    if (!Array.isArray(tags) || tags.length === 0) {
+      clipTagsEl.classList.add("hidden");
+      return;
+    }
     for (const tag of tags) {
       const span = document.createElement("span");
       span.className = "tag";
       span.textContent = `#${tag}`;
       clipTagsEl.appendChild(span);
     }
+    clipTagsEl.classList.remove("hidden");
   }
 
   function populateQualitySelect(levels) {
@@ -210,9 +187,7 @@
     levels.forEach((lvl, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      const label = lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`;
-      const kbps = lvl.bitrate ? ` (${Math.round(lvl.bitrate / 1000)} kbps)` : "";
-      opt.textContent = `${label}${kbps}`;
+      opt.textContent = lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`;
       qualitySelect.appendChild(opt);
     });
 
@@ -231,13 +206,15 @@
     highlightActivePlaylistItem();
 
     clipTitleEl.textContent = clip.title || clip.id;
-    clipDescEl.textContent =
-      clip.description || `Folder: ${clip.folder || clip.id}/ (${clip.repo || MAIN_REPO_FULL})`;
-    metaResolutionEl.textContent = "Resolusi: —";
+    const desc = (clip.description || "").trim();
+    if (desc) {
+      clipDescEl.textContent = desc;
+      clipDescEl.classList.remove("hidden");
+    } else {
+      clipDescEl.textContent = "";
+      clipDescEl.classList.add("hidden");
+    }
     metaDurationEl.textContent = `Durasi: ${clip.durationLabel || "—"}`;
-    metaSegmentsEl.textContent = `Segmen: ${clip.segments ?? 0} (.ts)`;
-    metaSizeEl.textContent = `Ukuran: ${clip.sizeMB ?? 0} MB`;
-    metaSourceEl.textContent = `${clip.repo || MAIN_REPO_FULL}/${clip.src}`;
     renderTags(clip.tags);
 
     const posterUrl = resolveThumbnailUrl(clip);
@@ -248,13 +225,10 @@
     }
 
     destroyHls();
-    showStatus("Mengecek sumber (lokal / repo)...");
+    showStatus("Memuat video...");
 
-    const resolved = await resolveStream(clip);
+    const streamUrl = await resolveStream(clip);
     if (myToken !== loadToken) return;
-
-    setModeBadge(resolved.mode, resolved.detail);
-    showStatus(`Memuat stream (${resolved.mode})...`);
 
     if (window.Hls && window.Hls.isSupported()) {
       hlsInstance = new window.Hls({
@@ -276,12 +250,8 @@
         fragLoadingRetryDelay: 1000,
       });
 
-      hlsInstance.loadSource(withCacheBust(resolved.url));
+      hlsInstance.loadSource(withCacheBust(streamUrl));
       hlsInstance.attachMedia(videoEl);
-
-      hlsInstance.on(window.Hls.Events.FRAG_BUFFERED, () => {
-        updateBufferAhead();
-      });
 
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, (_event, data) => {
         showStatus("");
@@ -294,18 +264,18 @@
       hlsInstance.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
           if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-            showStatus(`Error jaringan saat memuat HLS (${resolved.detail}).`, true);
+            showStatus("Gangguan jaringan saat memuat video.", true);
           } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
-            showStatus("Memulihkan error media...", true);
+            showStatus("Memulihkan pemutaran...", true);
             hlsInstance.recoverMediaError();
           } else {
-            showStatus(`Gagal memutar HLS: ${data.details}`, true);
+            showStatus("Gagal memutar video.", true);
             destroyHls();
           }
         }
       });
     } else if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
-      videoEl.src = withCacheBust(resolved.url);
+      videoEl.src = withCacheBust(streamUrl);
       videoEl.addEventListener(
         "loadedmetadata",
         () => {
@@ -317,7 +287,7 @@
         { once: true }
       );
     } else {
-      showStatus("Browser ini tidak mendukung pemutaran HLS.", true);
+      showStatus("Browser ini tidak mendukung pemutaran video.", true);
     }
   }
 
@@ -339,9 +309,9 @@
     if (!clips.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.innerHTML = allClips.length
-        ? "Tidak ada clip yang cocok dengan pencarian."
-        : 'Belum ada clip.<br/>Jalankan <code>python manage.py "video.mp4" -f "nama folder"</code>.';
+      empty.textContent = allClips.length
+        ? "Tidak ada video yang cocok dengan pencarian."
+        : "Belum ada video.";
       playlistEl.appendChild(empty);
       return;
     }
@@ -388,14 +358,7 @@
       title.className = "clip-item-title";
       title.textContent = clip.title || clip.id;
 
-      const repoShort = (clip.repo || MAIN_REPO_FULL).split("/").pop();
-      const meta = document.createElement("div");
-      meta.className = "clip-item-meta";
-      meta.textContent = `${repoShort} • ${clip.segments ?? 0} seg • ${clip.sizeMB ?? 0} MB`;
-
       body.appendChild(title);
-      body.appendChild(meta);
-
       btn.appendChild(thumbWrap);
       btn.appendChild(body);
       btn.addEventListener("click", () => loadClip(clip, { autoplay: true }));
@@ -433,24 +396,6 @@
     return false;
   }
 
-  function updateBufferAhead() {
-    if (!metaBufferEl) return;
-    try {
-      const t = videoEl.currentTime || 0;
-      const buf = videoEl.buffered;
-      let ahead = 0;
-      for (let i = 0; i < buf.length; i++) {
-        if (buf.start(i) <= t + 0.5 && buf.end(i) >= t) {
-          ahead = Math.max(0, buf.end(i) - t);
-          break;
-        }
-      }
-      metaBufferEl.textContent = `Buffer: +${Math.round(ahead)} dtk`;
-    } catch {
-      metaBufferEl.textContent = "Buffer: —";
-    }
-  }
-
   videoEl.addEventListener("seeking", () => {
     const t = videoEl.currentTime || 0;
     if (!isTimeBuffered(t)) {
@@ -460,28 +405,16 @@
 
   videoEl.addEventListener("seeked", () => {
     showStatus("");
-    updateBufferAhead();
   });
 
   videoEl.addEventListener("playing", () => {
     showStatus("");
-    updateBufferAhead();
   });
 
   videoEl.addEventListener("waiting", () => {
     if (!videoEl.seeking) {
-      showStatus("Buffering segmen...");
+      showStatus("Buffering...");
     }
-  });
-
-  videoEl.addEventListener("progress", updateBufferAhead);
-  videoEl.addEventListener("timeupdate", updateBufferAhead);
-
-  videoEl.addEventListener("loadedmetadata", () => {
-    if (videoEl.videoWidth && videoEl.videoHeight) {
-      metaResolutionEl.textContent = `Resolusi: ${videoEl.videoWidth}×${videoEl.videoHeight}`;
-    }
-    updateBufferAhead();
   });
 
   videoEl.addEventListener("ended", () => {
@@ -507,10 +440,8 @@
       filteredClips = allClips.filter((c) => {
         const hay = [
           c.id,
-          c.folder,
           c.title,
           c.description,
-          c.repo,
           ...(Array.isArray(c.tags) ? c.tags : []),
         ]
           .join(" ")
@@ -531,7 +462,7 @@
         copyLinkBtn.textContent = old;
       }, 1600);
     } catch {
-      window.prompt("Salin tautan clip:", url);
+      window.prompt("Salin tautan video:", url);
     }
   });
 
@@ -616,8 +547,7 @@
       allClips = merged;
       filteredClips = [...allClips];
 
-      clipCountBadge.textContent = `${allClips.length} Clip`;
-      setModeBadge(isLocalHost ? "LOKAL" : "REPO");
+      clipCountBadge.textContent = `${allClips.length} Video`;
       renderPlaylist(filteredClips);
 
       if (allClips.length > 0) {
@@ -627,14 +557,14 @@
           allClips.find((c) => c.id === requestedId) || allClips[0];
         loadClip(initial, { autoplay: false, syncUrl: Boolean(requestedId) });
       } else {
-        showStatus("Belum ada clip HLS di clips.json");
+        showStatus("Belum ada video.");
         updateNavButtons();
       }
-    } catch (err) {
+    } catch {
       clipCountBadge.textContent = "Error";
-      showStatus(`Gagal memuat clips.json (${err.message})`, true);
+      showStatus("Gagal memuat daftar video.", true);
       playlistEl.innerHTML =
-        '<div class="empty-state">Gagal membaca <code>clips.json</code>.</div>';
+        '<div class="empty-state">Gagal memuat daftar video.</div>';
     }
   }
 

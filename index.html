@@ -3,11 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FILEM — HLS Video Clip Player</title>
-  <meta name="description" content="HLS (.m3u8 + .ts) Video Clip Player — reynardmali7/filem" />
-  <link rel="stylesheet" href="./assets/style.css?v=4" />
+  <title>FILEM — Video Player</title>
+  <link rel="stylesheet" href="./assets/style.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="./assets/player.js?v=4" defer></script>
+  <script src="./assets/player.js?v=5" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -15,22 +14,16 @@
       <div class="brand-logo" aria-hidden="true">▶</div>
       <div>
         <h1>FILEM</h1>
-        <p class="brand-sub">HLS Video Clip Player (.m3u8 / .ts)</p>
+        <p class="brand-sub">Video Player</p>
       </div>
     </div>
     <div class="topbar-actions">
-      <span id="sourceModeBadge" class="pill pill-mode">Mendeteksi...</span>
       <span id="clipCountBadge" class="pill">Memuat...</span>
-      <button id="copyLinkBtn" class="btn btn-ghost" type="button" title="Salin tautan langsung ke clip ini">
+      <button id="copyLinkBtn" class="btn btn-ghost" type="button" title="Salin tautan langsung ke video ini">
         Salin Link
       </button>
     </div>
   </header>
-
-  <div id="protocolNotice" class="banner banner-info hidden" role="status">
-    Dibuka langsung lewat <code>file://</code> — player otomatis memutar stream dari repo GitHub.
-    Untuk memutar versi lokal, jalankan <code>python manage.py serve</code>.
-  </div>
 
   <main class="layout">
     <section class="stage">
@@ -48,15 +41,13 @@
       <div class="info-card">
         <div class="info-head">
           <div>
-            <h2 id="clipTitle">Pilih video clip</h2>
-            <p id="clipDescription" class="clip-desc">
-              Daftar video clip HLS dimuat otomatis dari <code>clips.json</code>.
-            </p>
+            <h2 id="clipTitle">Pilih video</h2>
+            <p id="clipDescription" class="clip-desc hidden"></p>
           </div>
           <div class="controls-bar">
-            <button id="prevBtn" class="btn" type="button" title="Clip sebelumnya (P)">⏮ Prev</button>
-            <button id="nextBtn" class="btn" type="button" title="Clip berikutnya (N)">Next ⏭</button>
-            <label class="toggle" title="Otomatis putar clip berikutnya setelah selesai">
+            <button id="prevBtn" class="btn" type="button" title="Video sebelumnya (P)">⏮ Prev</button>
+            <button id="nextBtn" class="btn" type="button" title="Video berikutnya (N)">Next ⏭</button>
+            <label class="toggle" title="Otomatis putar video berikutnya setelah selesai">
               <input id="autoNextToggle" type="checkbox" checked />
               <span>Auto-Next</span>
             </label>
@@ -65,42 +56,33 @@
         </div>
 
         <div class="meta-row">
-          <span id="metaSourceMode" class="meta-chip">Sumber: —</span>
-          <span id="metaBuffer" class="meta-chip">Buffer: —</span>
-          <span id="metaResolution" class="meta-chip">Resolusi: —</span>
           <span id="metaDuration" class="meta-chip">Durasi: —</span>
-          <span id="metaSegments" class="meta-chip">Segmen: —</span>
-          <span id="metaSize" class="meta-chip">Ukuran: —</span>
-          <span id="metaSource" class="meta-chip meta-code">—</span>
         </div>
 
-        <div id="clipTags" class="tags-row"></div>
+        <div id="clipTags" class="tags-row hidden"></div>
       </div>
     </section>
 
     <aside class="sidebar">
       <div class="sidebar-head">
-        <h3>Daftar Clip</h3>
+        <h3>Daftar Video</h3>
         <input
           id="searchInput"
           type="search"
           class="search-input"
-          placeholder="Cari judul, folder, atau tag..."
+          placeholder="Cari judul..."
           autocomplete="off"
         />
       </div>
 
       <div id="playlistContainer" class="playlist" role="list">
-        <div class="empty-state">Memuat daftar clip...</div>
+        <div class="empty-state">Memuat daftar video...</div>
       </div>
     </aside>
   </main>
 
   <footer class="footer">
     <span>Shortcut: <kbd>N</kbd> Next • <kbd>P</kbd> Prev • <kbd>F</kbd> Fullscreen • <kbd>M</kbd> Mute</span>
-    <a href="https://github.com/reynardmali7/filem" target="_blank" rel="noopener noreferrer">
-      github.com/reynardmali7/filem
-    </a>
   </footer>
 </body>
 </html>
