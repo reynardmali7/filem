@@ -7,9 +7,28 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T14:44:46Z",
-  "count": 4,
+  "generatedAt": "2026-12-17T14:59:20Z",
+  "count": 5,
   "clips": [
+    {
+      "id": "akemi",
+      "folder": "akemi",
+      "title": "akemi",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-5",
+      "branch": "main",
+      "src": "akemi/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-5/main/akemi/index.m3u8",
+      "thumbnail": "akemi/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-5/main/akemi/thumb.jpg",
+      "duration": 4257.97,
+      "durationLabel": "1:10:58",
+      "segments": 540,
+      "fileCount": 543,
+      "sizeMB": 5264.58,
+      "createdAt": "2026-12-17T14:45:33Z"
+    },
     {
       "id": "j2418",
       "folder": "j2418",
