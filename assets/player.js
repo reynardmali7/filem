@@ -215,11 +215,13 @@
     qualitySelect.classList.remove("hidden");
   }
 
-  async function loadClip(clip, { autoplay = false } = {}) {
+  async function loadClip(clip, { autoplay = false, syncUrl = true } = {}) {
     if (!clip) return;
     const myToken = ++loadToken;
     activeClipId = clip.id;
-    updateUrlParam(clip.id);
+    if (syncUrl) {
+      updateUrlParam(clip.id);
+    }
     updateNavButtons();
     highlightActivePlaylistItem();
 
@@ -599,7 +601,12 @@
       const merged = [
         ...mainClips,
         ...previewClips.filter((p) => p && p.id && !existingIds.has(p.id)),
-      ];
+      ].sort((a, b) => {
+        const aSample = a.id === "sample-clip" ? 1 : 0;
+        const bSample = b.id === "sample-clip" ? 1 : 0;
+        if (aSample !== bSample) return aSample - bSample;
+        return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+      });
 
       allClips = merged;
       filteredClips = [...allClips];
@@ -613,7 +620,7 @@
         const requestedId = params.get("clip");
         const initial =
           allClips.find((c) => c.id === requestedId) || allClips[0];
-        loadClip(initial, { autoplay: false });
+        loadClip(initial, { autoplay: false, syncUrl: Boolean(requestedId) });
       } else {
         showStatus("Belum ada clip HLS di clips.json");
         updateNavButtons();
