@@ -1,6 +1,6 @@
-# FILEM — HLS Video Clip Player (Multi-Repo & Zero-Local-Bloat)
+# FILEM — HLS Video Player (Stream-Copy + Mode Upload Turbo Multi-Repo)
 
-Player HLS (`.m3u8` + `.ts`) sederhana berbasis Python dengan penyimpanan **multi-repo otomatis** (`filem-data-1`, `filem-data-2`, ...) dan **upload via GitHub API per batch** agar komputer lokal tidak penuh.
+Player video HLS sederhana dengan toolkit Python: potong video super cepat (`-c copy`), upload **Mode Turbo** biner langsung tanpa membengkakkan hardisk lokal, dan auto-resume jika di-Ctrl+C.
 
 ## Cara Pakai (1 Perintah)
 
@@ -8,33 +8,21 @@ Player HLS (`.m3u8` + `.ts`) sederhana berbasis Python dengan penyimpanan **mult
 python manage.py "video.mp4" -f "nama folder"
 ```
 
-Yang dilakukan secara otomatis:
-1. **Durasi segmen HLS adaptif** (`ffprobe` + `ffmpeg`): video panjang otomatis memakai segmen lebih panjang (6s / 10s / 15s / 20s) agar jumlah file `.ts` tetap ringkas dan setiap file jauh di bawah batas 100 MB GitHub.
-2. **Multi-Repo otomatis**: cek kapasitas repo data aktif (`reynardmali7/filem-data-N`). Jika akan melewati **700 MB** atau **2.500 file**, otomatis membuat repo baru `filem-data-(N+1)`.
-3. **Upload aman per batch** (via GitHub API, tanpa membengkakkan `.git` lokal): setiap batch dibatasi **≤ 25 file** dan **≤ 35 MB**, dengan retry/backoff otomatis dan skip file yang sudah identik (aman dilanjutkan bila koneksi putus).
-4. **Update `clips.json`** di repo utama `reynardmali7/filem` secara otomatis.
-5. **Auto-hapus folder lokal** setelah upload selesai agar hardisk PC tetap kosong (tambahkan `--keep-local` jika ingin tetap menyimpan salinan lokal).
+Yang terjadi otomatis:
+1. **Stream-Copy cepat (`-c copy`)**: memotong video H.264/AAC langsung tanpa re-encode dengan target ukuran **~3 MB per `.ts`** (ubah lewat `--chunk-mb` atau `--segment-time`; gunakan `--reencode` / `--crf` / `--max-height` jika ingin kompres ulang).
+2. **Mode Upload Turbo (default)**: upload biner langsung lewat shallow blobless `git push` (`compression=0`, tanpa +33% base64, reset temp otomatis tiap 3 batch) dengan batas aman **≤ 50 file & ≤ 150 MB per batch**, lengkap dengan kecepatan `MB/s` dan **ETA**.
+   *(Gunakan `--upload-mode api` jika ingin fallback ke REST API blobs.)*
+3. **Multi-Repo Otomatis (`filem-data-1`, `filem-data-2`, ...)**: otomatis memilih/membuat repo data, update `clips.json` di `reynardmali7/filem`, lalu **menghapus folder HLS lokal** agar PC tetap kosong (`--keep-local` untuk mempertahankan salinan lokal).
+4. **Aman Ctrl+C & Resume**: baik saat FFmpeg maupun saat upload batch, jalankan ulang perintah yang sama atau `python manage.py resume -f "nama folder"` — file yang sudah selesai otomatis dilewati.
 
-### Opsi Tambahan
-```powershell
-python manage.py "video.mp4" -f "clip-hd" --keep-local
-python manage.py "video.mp4" -f "clip-kecil" --crf 26 --max-height 480
-python manage.py "video.mp4" -f "clip-besar" --batch-files 15 --batch-mb 25
-python manage.py "video.mp4" -f "tes-lokal" --no-push
-```
-
-## Perintah Pengelolaan
+## Perintah Tambahan
 
 ```powershell
-python manage.py serve                 # Preview lokal (otomatis play lokal jika ada, else dari repo)
-python manage.py list                  # Lihat semua clip & repo penyimpanannya
-python manage.py status                # Cek kapasitas semua repo filem-data-* & disk lokal
-python manage.py sync                  # Tarik clips.json terbaru dari GitHub
-python manage.py delete -f "nama"      # Hapus clip dari repo GitHub & clips.json
-python manage.py cleanup               # Hapus sisa folder clip lokal yang sudah aman di GitHub
-python manage.py push-player -m "msg"  # Push perubahan kode player/script ke repo utama
+python manage.py resume -f "nama"      # Lanjutkan upload yang dijeda (Ctrl+C)
+python manage.py preview -f "nama"     # Publikasikan preview live saat upload masih berjalan
+python manage.py serve                 # Preview player di lokal (otomatis lokal/repo)
+python manage.py list                  # Daftar semua video & repo penyimpanannya
+python manage.py status                # Cek kapasitas repo filem-data-* & disk lokal
+python manage.py delete -f "nama"      # Hapus video dari repo GitHub & clips.json
+python manage.py push-player -m "msg"  # Push HANYA kode player/script (0 file video)
 ```
-
-## Play Lokal vs Repo (Otomatis)
-- **Server lokal (`python manage.py serve`)**: cek folder lokal dulu → jika ada langsung putar **LOKAL** (`● LOKAL`), jika sudah dihapus lokal otomatis putar dari **REPO** (`● REPO`).
-- **GitHub Pages (`https://reynardmali7.github.io/filem/`)** atau double-click `index.html`: otomatis putar dari **REPO** masing-masing clip (`filem-data-1`, `filem-data-2`, dst.).

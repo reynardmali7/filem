@@ -62,6 +62,11 @@ from scripts.github_api import (
     GitHubAPIClient,
 )
 from scripts.serve import run_server
+from scripts.turbo_upload import (
+    TURBO_MAX_BATCH_FILES,
+    TURBO_MAX_BATCH_MB,
+    upload_folder_turbo,
+)
 
 SUBCOMMANDS = {
     "resume",
@@ -118,13 +123,21 @@ def _upload_clip_and_register(
     *,
     target_repo: str | None = None,
     keep_local: bool = False,
-    max_batch_files: int = MAX_BATCH_FILES,
-    max_batch_mb: float = MAX_BATCH_MB,
+    upload_mode: str = "turbo",
+    max_batch_files: int | None = None,
+    max_batch_mb: float | None = None,
     max_repo_mb: float = MAX_REPO_MB,
     max_repo_files: int = MAX_REPO_FILES,
 ) -> dict:
-    """Upload folder HLS ke repo data via API (batched), update clips.json di repo utama, lalu hapus lokal."""
+    """Upload folder HLS ke repo data (turbo biner / API), update clips.json di repo utama, lalu hapus lokal."""
     gh = GitHubAPIClient(owner=REPO_OWNER)
+
+    eff_batch_files = max_batch_files or (
+        TURBO_MAX_BATCH_FILES if upload_mode == "turbo" else MAX_BATCH_FILES
+    )
+    eff_batch_mb = max_batch_mb or (
+        TURBO_MAX_BATCH_MB if upload_mode == "turbo" else MAX_BATCH_MB
+    )
 
     # 1. Baca clips.json terbaru dari repo utama agar clip lama tidak hilang
     remote_manifest, remote_sha = gh.fetch_remote_json(REPO_NAME, "clips.json", REPO_BRANCH)
@@ -167,21 +180,34 @@ def _upload_clip_and_register(
     repo_full = f"{REPO_OWNER}/{repo_short}"
     state.update({"folder": out_dir.name, "repo": repo_full, "branch": branch, "converted": True})
     _save_upload_state(out_dir, state)
+    mode_label = "TURBO (biner git push)" if upload_mode == "turbo" else "API (REST blobs)"
     print(
-        f"[Target] Repo: {repo_full} (branch: {branch}) | "
-        f"Batch aman: <= {max_batch_files} file & <= {max_batch_mb:.0f} MB"
+        f"[Target] Repo: {repo_full} (branch: {branch}) | Mode: {mode_label} | "
+        f"Batch aman: <= {eff_batch_files} file & <= {eff_batch_mb:.0f} MB",
+        flush=True,
     )
 
     # 4. Upload aman per batch
     try:
-        gh.upload_folder_batched(
-            local_folder=out_dir,
-            remote_folder_name=out_dir.name,
-            repo_name=repo_short,
-            branch=branch,
-            max_batch_files=max_batch_files,
-            max_batch_mb=max_batch_mb,
-        )
+        if upload_mode == "turbo":
+            upload_folder_turbo(
+                gh=gh,
+                local_folder=out_dir,
+                remote_folder_name=out_dir.name,
+                repo_name=repo_short,
+                branch=branch,
+                max_batch_files=eff_batch_files,
+                max_batch_mb=eff_batch_mb,
+            )
+        else:
+            gh.upload_folder_batched(
+                local_folder=out_dir,
+                remote_folder_name=out_dir.name,
+                repo_name=repo_short,
+                branch=branch,
+                max_batch_files=eff_batch_files,
+                max_batch_mb=eff_batch_mb,
+            )
     except KeyboardInterrupt:
         print(
             f"\n[Dijeda] Upload '{out_dir.name}' dihentikan aman (Ctrl+C). "
@@ -248,8 +274,14 @@ def _run_direct_convert(argv: list[str]) -> int:
     parser.add_argument("--max-height", type=int, default=None, help="Aktifkan re-encode & resize tinggi maksimal (misal 720)")
     parser.add_argument("--reencode", action="store_true", help="Paksa re-encode video (default: -c copy potong cepat)")
     parser.add_argument("--repo", help="Paksa upload ke nama repo tertentu (opsional)")
-    parser.add_argument("--batch-files", type=int, default=MAX_BATCH_FILES, help=f"Maks file per batch (default: {MAX_BATCH_FILES})")
-    parser.add_argument("--batch-mb", type=float, default=MAX_BATCH_MB, help=f"Maks MB per batch (default: {MAX_BATCH_MB})")
+    parser.add_argument(
+        "--upload-mode",
+        choices=["turbo", "api"],
+        default="turbo",
+        help="Mode upload: turbo (default, biner 3-5x lebih cepat) atau api (REST blobs)",
+    )
+    parser.add_argument("--batch-files", type=int, default=None, help="Maks file per batch (default turbo: 50, api: 25)")
+    parser.add_argument("--batch-mb", type=float, default=None, help="Maks MB per batch (default turbo: 150, api: 35)")
     parser.add_argument("--max-repo-mb", type=float, default=MAX_REPO_MB, help=f"Batas MB per repo data (default: {MAX_REPO_MB})")
     parser.add_argument("--max-repo-files", type=int, default=MAX_REPO_FILES, help=f"Batas file per repo data (default: {MAX_REPO_FILES})")
     parser.add_argument("--keep-local", action="store_true", help="Jangan hapus folder HLS lokal setelah upload")
@@ -319,6 +351,7 @@ def _run_direct_convert(argv: list[str]) -> int:
         out_dir,
         target_repo=args.repo,
         keep_local=args.keep_local,
+        upload_mode=args.upload_mode,
         max_batch_files=args.batch_files,
         max_batch_mb=args.batch_mb,
         max_repo_mb=args.max_repo_mb,
@@ -620,8 +653,9 @@ def _run_subcommand(argv: list[str]) -> int:
     p_resume = sub.add_parser("resume", help="Lanjutkan upload folder HLS lokal tanpa convert ulang FFmpeg")
     p_resume.add_argument("-f", "--folder", required=True, help="Nama folder HLS lokal yang ingin dilanjutkan")
     p_resume.add_argument("--repo", help="Paksa repo tujuan (opsional)")
-    p_resume.add_argument("--batch-files", type=int, default=MAX_BATCH_FILES)
-    p_resume.add_argument("--batch-mb", type=float, default=MAX_BATCH_MB)
+    p_resume.add_argument("--upload-mode", choices=["turbo", "api"], default="turbo")
+    p_resume.add_argument("--batch-files", type=int, default=None)
+    p_resume.add_argument("--batch-mb", type=float, default=None)
     p_resume.add_argument("--max-repo-mb", type=float, default=MAX_REPO_MB)
     p_resume.add_argument("--max-repo-files", type=int, default=MAX_REPO_FILES)
     p_resume.add_argument("--keep-local", action="store_true")
@@ -676,6 +710,7 @@ def _run_subcommand(argv: list[str]) -> int:
             out_dir,
             target_repo=args.repo,
             keep_local=args.keep_local,
+            upload_mode=args.upload_mode,
             max_batch_files=args.batch_files,
             max_batch_mb=args.batch_mb,
             max_repo_mb=args.max_repo_mb,
