@@ -54,6 +54,7 @@ PLAYER_ALLOWLIST = [
     "scripts",
     "manage.py",
     "README.md",
+    "HANDOFF.md",
     ".gitignore",
     ".nojekyll",
     "live_previews.json",
