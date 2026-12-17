@@ -12,6 +12,7 @@
   const clipTitleEl = document.getElementById("clipTitle");
   const clipDescEl = document.getElementById("clipDescription");
   const metaSourceModeEl = document.getElementById("metaSourceMode");
+  const metaBufferEl = document.getElementById("metaBuffer");
   const metaResolutionEl = document.getElementById("metaResolution");
   const metaDurationEl = document.getElementById("metaDuration");
   const metaSegmentsEl = document.getElementById("metaSegments");
@@ -252,10 +253,28 @@
       hlsInstance = new window.Hls({
         enableWorker: true,
         lowLatencyMode: false,
+        autoStartLoad: true,
+        startFragPrefetch: true,
+        maxBufferLength: 90,
+        maxMaxBufferLength: 180,
+        maxBufferSize: 120 * 1000 * 1000,
+        backBufferLength: 30,
+        frontBufferFlushThreshold: 180,
+        maxBufferHole: 0.5,
+        maxFragLookUpTolerance: 0.25,
+        nudgeOffset: 0.1,
+        nudgeMaxRetry: 5,
+        fragLoadingTimeOut: 45000,
+        fragLoadingMaxRetry: 6,
+        fragLoadingRetryDelay: 1000,
       });
 
       hlsInstance.loadSource(resolved.url);
       hlsInstance.attachMedia(videoEl);
+
+      hlsInstance.on(window.Hls.Events.FRAG_BUFFERED, () => {
+        updateBufferAhead();
+      });
 
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, (_event, data) => {
         showStatus("");
@@ -388,10 +407,74 @@
     }
   }
 
+  function formatTimestamp(sec) {
+    const total = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  function isTimeBuffered(t) {
+    const buf = videoEl.buffered;
+    for (let i = 0; i < buf.length; i++) {
+      if (buf.start(i) <= t + 0.25 && buf.end(i) >= t) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updateBufferAhead() {
+    if (!metaBufferEl) return;
+    try {
+      const t = videoEl.currentTime || 0;
+      const buf = videoEl.buffered;
+      let ahead = 0;
+      for (let i = 0; i < buf.length; i++) {
+        if (buf.start(i) <= t + 0.5 && buf.end(i) >= t) {
+          ahead = Math.max(0, buf.end(i) - t);
+          break;
+        }
+      }
+      metaBufferEl.textContent = `Buffer: +${Math.round(ahead)} dtk`;
+    } catch {
+      metaBufferEl.textContent = "Buffer: —";
+    }
+  }
+
+  videoEl.addEventListener("seeking", () => {
+    const t = videoEl.currentTime || 0;
+    if (!isTimeBuffered(t)) {
+      showStatus(`Melompat ke ${formatTimestamp(t)}...`);
+    }
+  });
+
+  videoEl.addEventListener("seeked", () => {
+    showStatus("");
+    updateBufferAhead();
+  });
+
+  videoEl.addEventListener("playing", () => {
+    showStatus("");
+    updateBufferAhead();
+  });
+
+  videoEl.addEventListener("waiting", () => {
+    if (!videoEl.seeking) {
+      showStatus("Buffering segmen...");
+    }
+  });
+
+  videoEl.addEventListener("progress", updateBufferAhead);
+  videoEl.addEventListener("timeupdate", updateBufferAhead);
+
   videoEl.addEventListener("loadedmetadata", () => {
     if (videoEl.videoWidth && videoEl.videoHeight) {
       metaResolutionEl.textContent = `Resolusi: ${videoEl.videoWidth}×${videoEl.videoHeight}`;
     }
+    updateBufferAhead();
   });
 
   videoEl.addEventListener("ended", () => {

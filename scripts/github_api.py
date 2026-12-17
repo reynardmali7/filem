@@ -25,9 +25,8 @@ DEFAULT_BRANCH = "main"
 MAX_FILE_MB = 95.0          # GitHub hard limit = 100 MB per file
 MAX_BATCH_FILES = 25        # Maks jumlah file per batch/commit API
 MAX_BATCH_MB = 35.0         # Maks total MB per batch/commit API
-MAX_REPO_MB = 700.0         # Batas aman per repo data (di bawah 1 GB GitHub)
-MAX_SINGLE_CLIP_MB = 950.0  # Batas maksimal 1 clip tunggal di repo baru kosong
-MAX_REPO_FILES = 2500       # Batas aman jumlah file per repo data
+MAX_REPO_MB = 5000.0        # Ambang auto-pindah repo baru (default 5 GB, bisa diatur via --max-repo-mb)
+MAX_REPO_FILES = 5000       # Ambang jumlah file per repo agar tree API tetap cepat
 BLOB_DELAY_SEC = 0.12       # Jeda kecil antar blob agar aman dari secondary rate limit
 
 
@@ -220,13 +219,6 @@ class GitHubAPIClient:
 
         Return (repo_name, default_branch).
         """
-        if clip_size_mb > MAX_SINGLE_CLIP_MB:
-            raise RuntimeError(
-                f"Ukuran 1 clip ({clip_size_mb:.1f} MB) melebihi batas aman 1 repo GitHub "
-                f"({MAX_SINGLE_CLIP_MB:.0f} MB). Gunakan --crf lebih tinggi (misal --crf 28) "
-                f"atau --max-height 480 agar ukuran lebih kecil."
-            )
-
         data_repos = self.list_data_repos(prefix=prefix)
 
         # Jika clip ini sebelumnya sudah ada di suatu repo data dan masih muat, gunakan repo itu
@@ -289,7 +281,10 @@ class GitHubAPIClient:
         max_file_bytes = int(max_file_mb * 1024 * 1024)
         max_batch_bytes = int(max_batch_mb * 1024 * 1024)
 
-        all_files = sorted(p for p in local_folder.rglob("*") if p.is_file())
+        all_files = sorted(
+            p for p in local_folder.rglob("*")
+            if p.is_file() and not p.name.startswith(".")
+        )
         if not all_files:
             raise RuntimeError(f"Tidak ada file di folder: {local_folder}")
 

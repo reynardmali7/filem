@@ -48,6 +48,52 @@ def check_file_sizes(target_dir: Path | None = None) -> tuple[list[tuple[Path, f
     return oversized, warnings
 
 
+PLAYER_ALLOWLIST = [
+    "index.html",
+    "assets",
+    "scripts",
+    "manage.py",
+    "README.md",
+    ".gitignore",
+    ".nojekyll",
+]
+
+
+def push_player_only(message: str = "Update HLS player and Python toolkit") -> None:
+    """Commit & push HANYA file kode player/script (tidak pernah menyentuh folder film atau clips.json)."""
+    existing_paths = [p for p in PLAYER_ALLOWLIST if (ROOT_DIR / p).exists()]
+    if not existing_paths:
+        print("[Git] Tidak ada file player untuk di-push.")
+        return
+
+    # Pastikan tidak ada file video yang terlanjur ter-stage di index git
+    _run(["git", "reset", "HEAD"], check=False)
+    _run(["git", "add", "--", *existing_paths])
+
+    staged = _run(["git", "diff", "--cached", "--name-only"]).stdout.strip().splitlines()
+    bad = [f for f in staged if f.lower().endswith((".ts", ".m3u8", ".mp4", ".mkv"))]
+    if bad:
+        _run(["git", "reset", "HEAD"], check=False)
+        raise RuntimeError(f"Dibatalkan! Ada file video ikut ter-stage: {bad[:5]}")
+
+    if not staged:
+        print("[Git] Tidak ada perubahan file player/script untuk di-commit.")
+    else:
+        print(f"[Git] File player/script yang di-commit ({len(staged)} file): {', '.join(staged)}")
+        commit_res = _run(["git", "commit", "-m", message])
+        print(commit_res.stdout.strip())
+
+    # Sinkronkan jika clips.json sebelumnya diperbarui via GitHub API
+    _run(["git", "pull", "--rebase", "--autostash", "origin", "main"], check=False)
+
+    push_res = _run(["git", "push", "-u", "origin", "main"])
+    if push_res.stdout.strip():
+        print(push_res.stdout.strip())
+    if push_res.stderr.strip():
+        print(push_res.stderr.strip())
+    print("[OK] Push kode player ke origin/main selesai (0 file video ikut ter-push).")
+
+
 def git_push(
     message: str = "Update HLS clips",
     folder_name: str | None = None,

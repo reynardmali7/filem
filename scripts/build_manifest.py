@@ -96,7 +96,7 @@ def _folder_stats(folder: Path) -> tuple[int, int]:
     total_bytes = 0
     file_count = 0
     for item in folder.rglob("*"):
-        if item.is_file():
+        if item.is_file() and not item.name.startswith("."):
             file_count += 1
             try:
                 total_bytes += item.stat().st_size

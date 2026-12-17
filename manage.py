@@ -27,6 +27,7 @@ import argparse
 import json
 import shutil
 import sys
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -45,11 +46,12 @@ from scripts.build_manifest import (
     upsert_clip_in_list,
 )
 from scripts.convert_to_hls import (
+    _format_hms,
     convert_video_to_hls,
     create_sample_clip,
     sanitize_folder_name,
 )
-from scripts.deploy_git import enable_github_pages, git_push
+from scripts.deploy_git import enable_github_pages, push_player_only
 from scripts.github_api import (
     DATA_REPO_PREFIX,
     DEFAULT_BRANCH,
@@ -62,6 +64,8 @@ from scripts.github_api import (
 from scripts.serve import run_server
 
 SUBCOMMANDS = {
+    "resume",
+    "watch",
     "serve",
     "list",
     "status",
@@ -73,6 +77,39 @@ SUBCOMMANDS = {
     "push-player",
     "pages",
 }
+
+STATE_FILENAME = ".upload_state.json"
+
+
+def _load_upload_state(folder_dir: Path) -> dict:
+    state_path = folder_dir / STATE_FILENAME
+    if state_path.is_file():
+        try:
+            return json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _save_upload_state(folder_dir: Path, state: dict) -> None:
+    state_path = folder_dir / STATE_FILENAME
+    state_path.write_text(
+        json.dumps(state, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _find_partial_repo_for_folder(gh: GitHubAPIClient, folder_name: str) -> tuple[str, str] | None:
+    """Cari apakah sudah ada batch parsial dari folder_name di salah satu repo filem-data-*."""
+    prefix = f"{folder_name}/"
+    for repo in reversed(gh.list_data_repos(prefix=DATA_REPO_PREFIX)):
+        name = repo["name"]
+        branch = repo.get("default_branch") or DEFAULT_BRANCH
+        _, tree_sha = gh.get_branch_head(name, branch)
+        blobs = gh.get_repo_tree_blobs(name, tree_sha)
+        if any(p.startswith(prefix) for p in blobs):
+            return name, branch
+    return None
 
 
 def _upload_clip_and_register(
@@ -100,34 +137,57 @@ def _upload_clip_and_register(
     clip_mb = float(temp_info["sizeMB"])
     clip_files = int(temp_info["fileCount"])
 
-    # 3. Pilih repo tujuan (auto multi-repo filem-data-N jika tidak di-override)
+    # 3. Pilih repo tujuan (kunci dari .upload_state.json / batch parsial jika resume)
+    state = _load_upload_state(out_dir)
+    locked_repo = state.get("repo")
+    locked_branch = state.get("branch")
+
     if target_repo:
         repo_short = target_repo.split("/", 1)[1] if "/" in target_repo else target_repo
         branch = DEFAULT_BRANCH
+    elif locked_repo:
+        repo_short = locked_repo.split("/", 1)[1] if "/" in locked_repo else locked_repo
+        branch = locked_branch or DEFAULT_BRANCH
+        print(f"[Resume] Melanjutkan ke repo terkunci: {REPO_OWNER}/{repo_short}")
     else:
-        repo_short, branch = gh.select_or_create_data_repo(
-            clip_size_mb=clip_mb,
-            clip_file_count=clip_files,
-            existing_repo=existing_repo,
-            max_repo_mb=max_repo_mb,
-            max_repo_files=max_repo_files,
-        )
+        partial = _find_partial_repo_for_folder(gh, out_dir.name)
+        if partial:
+            repo_short, branch = partial
+            print(f"[Resume] Ditemukan upload parsial sebelumnya di: {REPO_OWNER}/{repo_short}")
+        else:
+            repo_short, branch = gh.select_or_create_data_repo(
+                clip_size_mb=clip_mb,
+                clip_file_count=clip_files,
+                existing_repo=existing_repo,
+                max_repo_mb=max_repo_mb,
+                max_repo_files=max_repo_files,
+            )
 
     repo_full = f"{REPO_OWNER}/{repo_short}"
+    state.update({"folder": out_dir.name, "repo": repo_full, "branch": branch, "converted": True})
+    _save_upload_state(out_dir, state)
     print(
         f"[Target] Repo: {repo_full} (branch: {branch}) | "
         f"Batch aman: <= {max_batch_files} file & <= {max_batch_mb:.0f} MB"
     )
 
     # 4. Upload aman per batch
-    gh.upload_folder_batched(
-        local_folder=out_dir,
-        remote_folder_name=out_dir.name,
-        repo_name=repo_short,
-        branch=branch,
-        max_batch_files=max_batch_files,
-        max_batch_mb=max_batch_mb,
-    )
+    try:
+        gh.upload_folder_batched(
+            local_folder=out_dir,
+            remote_folder_name=out_dir.name,
+            repo_name=repo_short,
+            branch=branch,
+            max_batch_files=max_batch_files,
+            max_batch_mb=max_batch_mb,
+        )
+    except KeyboardInterrupt:
+        print(
+            f"\n[Dijeda] Upload '{out_dir.name}' dihentikan aman (Ctrl+C). "
+            f"Batch yang sudah selesai tetap tersimpan di {repo_full}."
+        )
+        print(f'Untuk lanjut lain waktu tanpa convert ulang:\n  python manage.py resume -f "{out_dir.name}"')
+        raise SystemExit(130)
 
     # 5. Update clips.json (lokal & langsung ke repo utama via API tanpa git bloat)
     clip_entry = inspect_clip_folder(out_dir, repo_full_name=repo_full, branch=branch)
@@ -170,13 +230,20 @@ def _run_direct_convert(argv: list[str]) -> int:
     parser.add_argument("--desc", default="", help="Deskripsi singkat clip")
     parser.add_argument("--tags", default="", help="Tag dipisah koma (opsional)")
     parser.add_argument(
+        "--chunk-mb",
+        type=float,
+        default=3.0,
+        help="Target ukuran tiap segmen .ts dalam MB agar streaming lancar (default: 3.0 MB)",
+    )
+    parser.add_argument(
         "--segment-time",
         type=int,
         default=None,
-        help="Durasi per segmen .ts (detik). Kosongkan = otomatis adaptif sesuai panjang video.",
+        help="Paksa durasi per segmen .ts (detik). Kosongkan = otomatis hitung dari --chunk-mb.",
     )
-    parser.add_argument("--crf", type=int, default=23, help="Kualitas video H.264 (default: 23)")
-    parser.add_argument("--max-height", type=int, default=720, help="Tinggi maksimal (0 = asli)")
+    parser.add_argument("--crf", type=int, default=None, help="Aktifkan re-encode H.264 dengan CRF tertentu (misal 23)")
+    parser.add_argument("--max-height", type=int, default=None, help="Aktifkan re-encode & resize tinggi maksimal (misal 720)")
+    parser.add_argument("--reencode", action="store_true", help="Paksa re-encode video (default: -c copy potong cepat)")
     parser.add_argument("--repo", help="Paksa upload ke nama repo tertentu (opsional)")
     parser.add_argument("--batch-files", type=int, default=MAX_BATCH_FILES, help=f"Maks file per batch (default: {MAX_BATCH_FILES})")
     parser.add_argument("--batch-mb", type=float, default=MAX_BATCH_MB, help=f"Maks MB per batch (default: {MAX_BATCH_MB})")
@@ -184,21 +251,61 @@ def _run_direct_convert(argv: list[str]) -> int:
     parser.add_argument("--max-repo-files", type=int, default=MAX_REPO_FILES, help=f"Batas file per repo data (default: {MAX_REPO_FILES})")
     parser.add_argument("--keep-local", action="store_true", help="Jangan hapus folder HLS lokal setelah upload")
     parser.add_argument("--no-push", action="store_true", help="Konversi lokal saja tanpa upload ke GitHub")
+    parser.add_argument("--force-convert", action="store_true", help="Paksa convert ulang FFmpeg walau hasil lokal sudah ada")
 
     args = parser.parse_args(argv)
     tags = [t.strip() for t in args.tags.split(",") if t.strip()]
 
-    out_dir = convert_video_to_hls(
-        input_path=args.video,
-        folder_name=args.folder,
-        title=args.title,
-        description=args.desc,
-        tags=tags,
-        segment_time=args.segment_time,
-        crf=args.crf,
-        max_height=args.max_height or None,
-        overwrite=True,
+    src = args.video.resolve()
+    target_folder = sanitize_folder_name(args.folder or src.stem)
+    out_dir = ROOT_DIR / target_folder
+    existing_state = _load_upload_state(out_dir)
+
+    can_resume_existing = (
+        not args.force_convert
+        and out_dir.is_dir()
+        and (out_dir / "index.m3u8").is_file()
+        and existing_state.get("converted") is True
+        and src.is_file()
+        and existing_state.get("sourceSize") == src.stat().st_size
+        and existing_state.get("sourceMtime") == src.stat().st_mtime
     )
+
+    if can_resume_existing:
+        print(
+            f"[Resume] Hasil konversi '{target_folder}/' dari file sumber yang sama sudah selesai -> "
+            "skip FFmpeg, langsung lanjut upload!"
+        )
+    else:
+        try:
+            out_dir = convert_video_to_hls(
+                input_path=args.video,
+                folder_name=args.folder,
+                title=args.title,
+                description=args.desc,
+                tags=tags,
+                segment_time=args.segment_time,
+                chunk_mb=args.chunk_mb,
+                crf=args.crf,
+                max_height=args.max_height,
+                reencode=args.reencode,
+                overwrite=True,
+                force_convert=args.force_convert,
+            )
+        except KeyboardInterrupt:
+            return 130
+
+        stat = src.stat()
+        _save_upload_state(
+            out_dir,
+            {
+                "folder": out_dir.name,
+                "sourceVideo": str(src),
+                "sourceSize": stat.st_size,
+                "sourceMtime": stat.st_mtime,
+                "converted": True,
+            },
+        )
 
     if args.no_push:
         build_manifest(preserve_remote=True)
@@ -215,6 +322,69 @@ def _run_direct_convert(argv: list[str]) -> int:
         max_repo_files=args.max_repo_files,
     )
     return 0
+
+
+def _cmd_watch(folder_name: str, total_ts: int | None, every_ts: int = 10) -> None:
+    """Pantau read-only proses konversi FFmpeg yang sedang berjalan di terminal lain (tiap N ts + ETA)."""
+    target = sanitize_folder_name(folder_name)
+    folder = ROOT_DIR / target
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Folder '{target}/' belum ditemukan.")
+
+    print(
+        f"[Watch] Memantau '{target}/' (update tiap {every_ts} ts, Ctrl+C untuk keluar tanpa mengganggu FFmpeg)...",
+        flush=True,
+    )
+    last_reported = -1
+    try:
+        while True:
+            ts_files = sorted(folder.glob("*.ts"))
+            count = len(ts_files)
+            if count > 0:
+                oldest_mtime = min(f.stat().st_mtime for f in ts_files)
+                newest_mtime = max(f.stat().st_mtime for f in ts_files)
+                elapsed = max(1.0, time.time() - oldest_mtime)
+                total_mb = sum(f.stat().st_size for f in ts_files) / (1024 * 1024)
+                rate_per_sec = count / elapsed
+
+                done_m3u8 = (folder / "index.m3u8").is_file() and (
+                    "#EXT-X-ENDLIST" in (folder / "index.m3u8").read_text(encoding="utf-8", errors="ignore")
+                )
+
+                should_print = (
+                    last_reported < 0
+                    or done_m3u8
+                    or (count - last_reported) >= every_ts
+                )
+                if should_print:
+                    if total_ts and total_ts > 0:
+                        pct = min(100.0, (count / total_ts) * 100.0)
+                        rem = max(0, total_ts - count) / max(rate_per_sec, 1e-6)
+                        eta_txt = "00:00" if done_m3u8 else _format_hms(rem)
+                        print(
+                            f"[Watch] {count}/{total_ts} ts ({pct:.1f}%) | "
+                            f"{rate_per_sec*60:.1f} ts/mnt | Elapsed {_format_hms(elapsed)} | "
+                            f"ETA {eta_txt} | {total_mb:.1f} MB",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"[Watch] {count} ts | {rate_per_sec*60:.1f} ts/mnt | "
+                            f"Elapsed {_format_hms(elapsed)} | {total_mb:.1f} MB",
+                            flush=True,
+                        )
+                    last_reported = count
+
+                if done_m3u8:
+                    print("[Watch] Konversi HLS selesai (#EXT-X-ENDLIST ditemukan)!", flush=True)
+                    return
+
+                # Jika sudah lama tidak ada perubahan (folder mungkin sudah selesai & terhapus)
+                if (time.time() - newest_mtime) > 300 and not folder.exists():
+                    return
+            time.sleep(2.0)
+    except KeyboardInterrupt:
+        print("\n[Watch] Pemantauan dihentikan (proses FFmpeg tetap berjalan).", flush=True)
 
 
 def _cmd_list() -> None:
@@ -339,6 +509,20 @@ def _run_subcommand(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python manage.py")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_resume = sub.add_parser("resume", help="Lanjutkan upload folder HLS lokal tanpa convert ulang FFmpeg")
+    p_resume.add_argument("-f", "--folder", required=True, help="Nama folder HLS lokal yang ingin dilanjutkan")
+    p_resume.add_argument("--repo", help="Paksa repo tujuan (opsional)")
+    p_resume.add_argument("--batch-files", type=int, default=MAX_BATCH_FILES)
+    p_resume.add_argument("--batch-mb", type=float, default=MAX_BATCH_MB)
+    p_resume.add_argument("--max-repo-mb", type=float, default=MAX_REPO_MB)
+    p_resume.add_argument("--max-repo-files", type=int, default=MAX_REPO_FILES)
+    p_resume.add_argument("--keep-local", action="store_true")
+
+    p_watch = sub.add_parser("watch", help="Pantau read-only progress konversi .ts & ETA yang sedang berjalan")
+    p_watch.add_argument("-f", "--folder", required=True, help="Nama folder clip yang sedang dikonversi")
+    p_watch.add_argument("--total", type=int, default=None, help="Estimasi total file .ts (misal 494)")
+    p_watch.add_argument("--every", type=int, default=10, help="Interval laporan tiap berapa .ts (default: 10)")
+
     p_serve = sub.add_parser("serve", help="Jalankan server lokal (auto play lokal / fallback repo)")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
@@ -368,7 +552,25 @@ def _run_subcommand(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
 
-    if args.command == "serve":
+    if args.command == "resume":
+        target = sanitize_folder_name(args.folder)
+        out_dir = ROOT_DIR / target
+        if not out_dir.is_dir() or not any(out_dir.glob("*.m3u8")):
+            raise FileNotFoundError(
+                f"Folder HLS '{target}/' tidak ditemukan atau konversi belum selesai (belum ada .m3u8)."
+            )
+        _upload_clip_and_register(
+            out_dir,
+            target_repo=args.repo,
+            keep_local=args.keep_local,
+            max_batch_files=args.batch_files,
+            max_batch_mb=args.batch_mb,
+            max_repo_mb=args.max_repo_mb,
+            max_repo_files=args.max_repo_files,
+        )
+    elif args.command == "watch":
+        _cmd_watch(args.folder, total_ts=args.total, every_ts=args.every)
+    elif args.command == "serve":
         run_server(host=args.host, port=args.port, open_browser=not args.no_browser)
     elif args.command == "list":
         _cmd_list()
@@ -395,7 +597,7 @@ def _run_subcommand(argv: list[str]) -> int:
         else:
             build_manifest(preserve_remote=True)
     elif args.command == "push-player":
-        git_push(message=args.message)
+        push_player_only(message=args.message)
     elif args.command == "pages":
         enable_github_pages()
 
