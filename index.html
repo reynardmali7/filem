@@ -4,28 +4,47 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FILEM — Video Player</title>
-  <link rel="stylesheet" href="./assets/style.css?v=5" />
+  <link rel="stylesheet" href="./assets/style.css?v=6" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="./assets/player.js?v=5" defer></script>
+  <script src="./assets/player.js?v=6" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a id="brandHome" class="brand" href="./" title="Kembali ke galeri video">
       <div class="brand-logo" aria-hidden="true">▶</div>
       <div>
         <h1>FILEM</h1>
         <p class="brand-sub">Video Player</p>
       </div>
-    </div>
+    </a>
     <div class="topbar-actions">
+      <button id="backToGalleryBtn" class="btn btn-ghost hidden" type="button" title="Kembali ke daftar thumbnail">
+        ← Galeri
+      </button>
       <span id="clipCountBadge" class="pill">Memuat...</span>
-      <button id="copyLinkBtn" class="btn btn-ghost" type="button" title="Salin tautan langsung ke video ini">
+      <button id="copyLinkBtn" class="btn btn-ghost" type="button" title="Salin tautan">
         Salin Link
       </button>
     </div>
   </header>
 
-  <main class="layout">
+  <section id="galleryView" class="gallery-view">
+    <div class="gallery-head">
+      <h2>Koleksi Video</h2>
+      <input
+        id="gallerySearchInput"
+        type="search"
+        class="search-input gallery-search"
+        placeholder="Cari judul video..."
+        autocomplete="off"
+      />
+    </div>
+    <div id="galleryGrid" class="gallery-grid" role="list">
+      <div class="empty-state">Memuat daftar video...</div>
+    </div>
+  </section>
+
+  <main id="playerView" class="layout hidden">
     <section class="stage">
       <div class="player-shell">
         <video
@@ -81,8 +100,8 @@
     </aside>
   </main>
 
-  <footer class="footer">
-    <span>Shortcut: <kbd>N</kbd> Next • <kbd>P</kbd> Prev • <kbd>F</kbd> Fullscreen • <kbd>M</kbd> Mute</span>
+  <footer id="footerBar" class="footer">
+    <span>Shortcut Player: <kbd>N</kbd> Next • <kbd>P</kbd> Prev • <kbd>F</kbd> Fullscreen • <kbd>M</kbd> Mute</span>
   </footer>
 </body>
 </html>

@@ -4,6 +4,14 @@
   const MAIN_REPO_FULL = "reynardmali7/filem";
   const DEFAULT_REPO_RAW_BASE =
     "https://raw.githubusercontent.com/reynardmali7/filem/main/";
+  const BASE_PAGE_TITLE = "FILEM — Video Player";
+
+  const brandHome = document.getElementById("brandHome");
+  const backToGalleryBtn = document.getElementById("backToGalleryBtn");
+  const galleryViewEl = document.getElementById("galleryView");
+  const galleryGridEl = document.getElementById("galleryGrid");
+  const gallerySearchInput = document.getElementById("gallerySearchInput");
+  const playerViewEl = document.getElementById("playerView");
 
   const videoEl = document.getElementById("videoPlayer");
   const statusEl = document.getElementById("playerStatus");
@@ -72,6 +80,10 @@
     return `${url}${sep}t=${Date.now()}`;
   }
 
+  function isPlayerOpen() {
+    return !playerViewEl.classList.contains("hidden");
+  }
+
   function showStatus(message, isError = false) {
     if (!message) {
       statusEl.classList.add("hidden");
@@ -91,6 +103,24 @@
     }
     qualitySelect.classList.add("hidden");
     qualitySelect.innerHTML = "";
+  }
+
+  function stopPlayback() {
+    loadToken++;
+    destroyHls();
+    try {
+      videoEl.pause();
+    } catch {
+      // Ignore
+    }
+    videoEl.removeAttribute("src");
+    videoEl.removeAttribute("poster");
+    try {
+      videoEl.load();
+    } catch {
+      // Ignore
+    }
+    showStatus("");
   }
 
   async function urlExists(url) {
@@ -147,15 +177,52 @@
     nextBtn.disabled = idx === -1 || idx >= allClips.length - 1;
   }
 
-  function updateUrlParam(clipId) {
+  function updateUrlParam(clipId, { pushHistory = false } = {}) {
     if (isFileProtocol) return;
     try {
       const url = new URL(window.location.href);
-      url.searchParams.set("clip", clipId);
-      window.history.replaceState({}, "", url.toString());
+      const current = url.searchParams.get("clip");
+      if (clipId) {
+        if (current === clipId) return;
+        url.searchParams.set("clip", clipId);
+      } else {
+        if (current === null) return;
+        url.searchParams.delete("clip");
+      }
+      if (pushHistory) {
+        window.history.pushState({ clip: clipId || null }, "", url.toString());
+      } else {
+        window.history.replaceState({ clip: clipId || null }, "", url.toString());
+      }
     } catch {
       // Ignore
     }
+  }
+
+  function openGallery({ syncUrl = true, pushHistory = true } = {}) {
+    stopPlayback();
+    activeClipId = null;
+    playerViewEl.classList.add("hidden");
+    galleryViewEl.classList.remove("hidden");
+    backToGalleryBtn.classList.add("hidden");
+    document.title = BASE_PAGE_TITLE;
+    highlightActivePlaylistItem();
+    updateNavButtons();
+    if (syncUrl) {
+      updateUrlParam(null, { pushHistory });
+    }
+  }
+
+  function openPlayer(clip, { autoplay = true, syncUrl = true, pushHistory = true } = {}) {
+    if (!clip) return;
+    const wasGallery = !isPlayerOpen();
+    galleryViewEl.classList.add("hidden");
+    playerViewEl.classList.remove("hidden");
+    backToGalleryBtn.classList.remove("hidden");
+    if (wasGallery) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    loadClip(clip, { autoplay, syncUrl, pushHistory });
   }
 
   function renderTags(tags) {
@@ -195,17 +262,19 @@
     qualitySelect.classList.remove("hidden");
   }
 
-  async function loadClip(clip, { autoplay = false, syncUrl = true } = {}) {
+  async function loadClip(clip, { autoplay = false, syncUrl = true, pushHistory = false } = {}) {
     if (!clip) return;
     const myToken = ++loadToken;
     activeClipId = clip.id;
     if (syncUrl) {
-      updateUrlParam(clip.id);
+      updateUrlParam(clip.id, { pushHistory });
     }
     updateNavButtons();
     highlightActivePlaylistItem();
 
-    clipTitleEl.textContent = clip.title || clip.id;
+    const displayTitle = clip.title || clip.id;
+    document.title = `${displayTitle} — FILEM`;
+    clipTitleEl.textContent = displayTitle;
     const desc = (clip.description || "").trim();
     if (desc) {
       clipDescEl.textContent = desc;
@@ -304,6 +373,81 @@
     });
   }
 
+  function createThumbImage(clip) {
+    const thumbUrl = resolveThumbnailUrl(clip);
+    const remoteThumb = getRemoteThumbUrl(clip);
+    if (thumbUrl) {
+      const img = document.createElement("img");
+      img.src = thumbUrl;
+      img.alt = clip.title || clip.id;
+      img.loading = "lazy";
+      img.onerror = () => {
+        if (remoteThumb && img.src !== remoteThumb) {
+          img.src = remoteThumb;
+        }
+      };
+      return img;
+    }
+    const fallback = document.createElement("span");
+    fallback.className = "thumb-fallback";
+    fallback.textContent = "▶";
+    return fallback;
+  }
+
+  function renderGallery(clips) {
+    galleryGridEl.innerHTML = "";
+    if (!clips.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = allClips.length
+        ? "Tidak ada video yang cocok dengan pencarian."
+        : "Belum ada video.";
+      galleryGridEl.appendChild(empty);
+      return;
+    }
+
+    for (const clip of clips) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "tile-card";
+      card.dataset.clipId = clip.id;
+      card.setAttribute("role", "listitem");
+
+      const thumb = document.createElement("div");
+      thumb.className = "tile-thumb";
+      thumb.appendChild(createThumbImage(clip));
+
+      const playOverlay = document.createElement("div");
+      playOverlay.className = "tile-play-badge";
+      playOverlay.setAttribute("aria-hidden", "true");
+      const playCircle = document.createElement("span");
+      playCircle.textContent = "▶";
+      playOverlay.appendChild(playCircle);
+      thumb.appendChild(playOverlay);
+
+      const dur = document.createElement("span");
+      dur.className = "thumb-duration";
+      dur.textContent = clip.durationLabel || "00:00";
+      thumb.appendChild(dur);
+
+      const body = document.createElement("div");
+      body.className = "tile-body";
+
+      const title = document.createElement("div");
+      title.className = "tile-title";
+      title.textContent = clip.title || clip.id;
+
+      body.appendChild(title);
+      card.appendChild(thumb);
+      card.appendChild(body);
+      card.addEventListener("click", () =>
+        openPlayer(clip, { autoplay: true, syncUrl: true, pushHistory: true })
+      );
+
+      galleryGridEl.appendChild(card);
+    }
+  }
+
   function renderPlaylist(clips) {
     playlistEl.innerHTML = "";
     if (!clips.length) {
@@ -325,26 +469,7 @@
 
       const thumbWrap = document.createElement("div");
       thumbWrap.className = "thumb-wrap";
-
-      const thumbUrl = resolveThumbnailUrl(clip);
-      const remoteThumb = getRemoteThumbUrl(clip);
-      if (thumbUrl) {
-        const img = document.createElement("img");
-        img.src = thumbUrl;
-        img.alt = clip.title || clip.id;
-        img.loading = "lazy";
-        img.onerror = () => {
-          if (remoteThumb && img.src !== remoteThumb) {
-            img.src = remoteThumb;
-          }
-        };
-        thumbWrap.appendChild(img);
-      } else {
-        const fallback = document.createElement("span");
-        fallback.className = "thumb-fallback";
-        fallback.textContent = "▶";
-        thumbWrap.appendChild(fallback);
-      }
+      thumbWrap.appendChild(createThumbImage(clip));
 
       const dur = document.createElement("span");
       dur.className = "thumb-duration";
@@ -361,7 +486,9 @@
       body.appendChild(title);
       btn.appendChild(thumbWrap);
       btn.appendChild(body);
-      btn.addEventListener("click", () => loadClip(clip, { autoplay: true }));
+      btn.addEventListener("click", () =>
+        openPlayer(clip, { autoplay: true, syncUrl: true, pushHistory: false })
+      );
 
       playlistEl.appendChild(btn);
     }
@@ -369,11 +496,32 @@
     highlightActivePlaylistItem();
   }
 
+  function applyFilter(queryText) {
+    const q = (queryText || "").trim().toLowerCase();
+    if (!q) {
+      filteredClips = [...allClips];
+    } else {
+      filteredClips = allClips.filter((c) => {
+        const hay = [
+          c.id,
+          c.title,
+          c.description,
+          ...(Array.isArray(c.tags) ? c.tags : []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    renderGallery(filteredClips);
+    renderPlaylist(filteredClips);
+  }
+
   function stepClip(delta) {
     const idx = allClips.findIndex((c) => c.id === activeClipId);
     const nextIdx = idx + delta;
     if (nextIdx >= 0 && nextIdx < allClips.length) {
-      loadClip(allClips[nextIdx], { autoplay: true });
+      openPlayer(allClips[nextIdx], { autoplay: true, syncUrl: true, pushHistory: false });
     }
   }
 
@@ -423,6 +571,17 @@
     }
   });
 
+  brandHome.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (isPlayerOpen()) {
+      openGallery({ syncUrl: true, pushHistory: true });
+    }
+  });
+
+  backToGalleryBtn.addEventListener("click", () => {
+    openGallery({ syncUrl: true, pushHistory: true });
+  });
+
   prevBtn.addEventListener("click", () => stepClip(-1));
   nextBtn.addEventListener("click", () => stepClip(1));
 
@@ -432,24 +591,18 @@
     }
   });
 
-  searchInput.addEventListener("input", () => {
-    const q = searchInput.value.trim().toLowerCase();
-    if (!q) {
-      filteredClips = [...allClips];
-    } else {
-      filteredClips = allClips.filter((c) => {
-        const hay = [
-          c.id,
-          c.title,
-          c.description,
-          ...(Array.isArray(c.tags) ? c.tags : []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return hay.includes(q);
-      });
+  gallerySearchInput.addEventListener("input", () => {
+    if (searchInput.value !== gallerySearchInput.value) {
+      searchInput.value = gallerySearchInput.value;
     }
-    renderPlaylist(filteredClips);
+    applyFilter(gallerySearchInput.value);
+  });
+
+  searchInput.addEventListener("input", () => {
+    if (gallerySearchInput.value !== searchInput.value) {
+      gallerySearchInput.value = searchInput.value;
+    }
+    applyFilter(searchInput.value);
   });
 
   copyLinkBtn.addEventListener("click", async () => {
@@ -466,9 +619,22 @@
     }
   });
 
+  window.addEventListener("popstate", () => {
+    const requestedId = new URLSearchParams(window.location.search).get("clip");
+    if (requestedId) {
+      const found = allClips.find((c) => c.id === requestedId);
+      if (found) {
+        openPlayer(found, { autoplay: false, syncUrl: false, pushHistory: false });
+        return;
+      }
+    }
+    openGallery({ syncUrl: false, pushHistory: false });
+  });
+
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (!isPlayerOpen()) return;
 
     if (e.key === "n" || e.key === "N") {
       stepClip(1);
@@ -548,21 +714,25 @@
       filteredClips = [...allClips];
 
       clipCountBadge.textContent = `${allClips.length} Video`;
+      renderGallery(filteredClips);
       renderPlaylist(filteredClips);
 
-      if (allClips.length > 0) {
-        const params = new URLSearchParams(window.location.search);
-        const requestedId = params.get("clip");
-        const initial =
-          allClips.find((c) => c.id === requestedId) || allClips[0];
-        loadClip(initial, { autoplay: false, syncUrl: Boolean(requestedId) });
+      const params = new URLSearchParams(window.location.search);
+      const requestedId = params.get("clip");
+      const matched = requestedId
+        ? allClips.find((c) => c.id === requestedId)
+        : null;
+
+      if (matched) {
+        openPlayer(matched, { autoplay: false, syncUrl: false, pushHistory: false });
       } else {
-        showStatus("Belum ada video.");
-        updateNavButtons();
+        openGallery({ syncUrl: false, pushHistory: false });
       }
     } catch {
       clipCountBadge.textContent = "Error";
       showStatus("Gagal memuat daftar video.", true);
+      galleryGridEl.innerHTML =
+        '<div class="empty-state">Gagal memuat daftar video.</div>';
       playlistEl.innerHTML =
         '<div class="empty-state">Gagal memuat daftar video.</div>';
     }
