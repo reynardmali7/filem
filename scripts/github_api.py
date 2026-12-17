@@ -103,7 +103,10 @@ class GitHubAPIClient:
                 except Exception:
                     pass
 
-                retryable = exc.code in {429, 500, 502, 503, 504}
+                retryable = exc.code in {408, 429, 500, 502, 503, 504}
+                # HTML 400 dari edge proxy GitHub = payload upload terpotong/gangguan jaringan sesaat
+                if exc.code == 400 and "<html" in err_body.lower():
+                    retryable = True
                 if exc.code == 403 and (
                     "rate limit" in err_body.lower()
                     or exc.headers.get("X-RateLimit-Remaining") == "0"
