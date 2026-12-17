@@ -7,8 +7,8 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T14:23:27Z",
-  "count": 3,
+  "generatedAt": "2026-12-17T14:44:46Z",
+  "count": 4,
   "clips": [
     {
       "id": "j2418",
@@ -28,6 +28,25 @@
       "fileCount": 957,
       "sizeMB": 7178.98,
       "createdAt": "2026-12-17T13:45:33Z"
+    },
+    {
+      "id": "j3033",
+      "folder": "j3033",
+      "title": "j3033",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-4",
+      "branch": "main",
+      "src": "j3033/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-4/main/j3033/index.m3u8",
+      "thumbnail": "j3033/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-4/main/j3033/thumb.jpg",
+      "duration": 6989.08,
+      "durationLabel": "1:56:29",
+      "segments": 1023,
+      "fileCount": 1026,
+      "sizeMB": 8627.75,
+      "createdAt": "2026-12-17T13:58:35Z"
     },
     {
       "id": "j3332",
