@@ -7,9 +7,28 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T08:48:38Z",
-  "count": 1,
+  "generatedAt": "2026-12-17T12:01:27Z",
+  "count": 2,
   "clips": [
+    {
+      "id": "j3332",
+      "folder": "j3332",
+      "title": "j3332",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-2",
+      "branch": "main",
+      "src": "j3332/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-2/main/j3332/index.m3u8",
+      "thumbnail": "j3332/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-2/main/j3332/thumb.jpg",
+      "duration": 9860.55,
+      "durationLabel": "2:44:21",
+      "segments": 1210,
+      "fileCount": 1213,
+      "sizeMB": 12278.84,
+      "createdAt": "2026-12-17T09:31:54Z"
+    },
     {
       "id": "sample-clip",
       "folder": "sample-clip",
