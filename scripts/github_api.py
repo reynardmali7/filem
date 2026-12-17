@@ -217,45 +217,52 @@ class GitHubAPIClient:
         max_repo_mb: float = MAX_REPO_MB,
         max_repo_files: int = MAX_REPO_FILES,
         prefix: str = DATA_REPO_PREFIX,
+        always_new: bool = True,
     ) -> tuple[str, str]:
-        """Pilih repo data yang masih aman kapasitas & jumlah filenya, atau buat repo baru.
+        """Pilih repo data untuk clip ini; default selalu buat repo filem-data-N baru untuk setiap film baru.
+
+        - Jika clip sudah pernah terdaftar (existing_repo), pakai repo miliknya untuk update.
+        - Jika film baru dan always_new=True (default), selalu buat repo baru (nomor terakhir + 1).
 
         Return (repo_name, default_branch).
         """
         data_repos = self.list_data_repos(prefix=prefix)
 
-        # Jika clip ini sebelumnya sudah ada di suatu repo data dan masih muat, gunakan repo itu
+        # Jika clip ini sebelumnya sudah terdaftar di suatu repo data, gunakan repo yang sama untuk update
         if existing_repo and existing_repo.startswith(f"{self.owner}/{prefix}"):
             target_short = existing_repo.split("/", 1)[1]
             for repo in data_repos:
                 if repo["name"] == target_short:
                     branch = repo.get("default_branch") or DEFAULT_BRANCH
-                    size_mb = float(repo.get("size", 0)) / 1024.0
-                    _, tree_sha = self.get_branch_head(target_short, branch)
-                    file_count = len(self.get_repo_tree_blobs(target_short, tree_sha))
-                    if (size_mb + clip_size_mb) <= max_repo_mb and (file_count + clip_file_count) <= max_repo_files:
-                        return target_short, branch
+                    print(f"[Repo] Menggunakan repo existing untuk update clip ini: {self.owner}/{target_short}")
+                    return target_short, branch
 
-        # Cek repo data terbaru
+        # Untuk film baru: selalu buat repo baru filem-data-(last+1)
         if data_repos:
             latest = data_repos[-1]
             latest_name = latest["name"]
-            branch = latest.get("default_branch") or DEFAULT_BRANCH
-            size_mb = float(latest.get("size", 0)) / 1024.0
-            _, tree_sha = self.get_branch_head(latest_name, branch)
-            file_count = len(self.get_repo_tree_blobs(latest_name, tree_sha))
+            if not always_new:
+                branch = latest.get("default_branch") or DEFAULT_BRANCH
+                size_mb = float(latest.get("size", 0)) / 1024.0
+                _, tree_sha = self.get_branch_head(latest_name, branch)
+                file_count = len(self.get_repo_tree_blobs(latest_name, tree_sha))
 
-            print(
-                f"[Repo Check] {self.owner}/{latest_name}: "
-                f"{size_mb:.1f}/{max_repo_mb:.0f} MB | {file_count}/{max_repo_files} file"
-            )
-            if (size_mb + clip_size_mb) <= max_repo_mb and (file_count + clip_file_count) <= max_repo_files:
-                return latest_name, branch
+                print(
+                    f"[Repo Check] {self.owner}/{latest_name}: "
+                    f"{size_mb:.1f}/{max_repo_mb:.0f} MB | {file_count}/{max_repo_files} file"
+                )
+                if (size_mb + clip_size_mb) <= max_repo_mb and (file_count + clip_file_count) <= max_repo_files:
+                    return latest_name, branch
 
-            print(
-                f"[Repo Check] {latest_name} akan melewati batas aman "
-                f"(+{clip_size_mb:.1f} MB, +{clip_file_count} file) -> buat repo baru."
-            )
+                print(
+                    f"[Repo Check] {latest_name} akan melewati batas aman "
+                    f"(+{clip_size_mb:.1f} MB, +{clip_file_count} file) -> buat repo baru."
+                )
+            else:
+                print(
+                    f"[Repo] Mode 1 film = 1 repo baru aktif "
+                    f"(repo terakhir: {latest_name}) -> membuat repo baru untuk film ini."
+                )
             last_num = int(re.search(r"(\d+)$", latest_name).group(1))
             next_num = last_num + 1
         else:

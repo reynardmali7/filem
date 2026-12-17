@@ -21,7 +21,7 @@ Video HLS (`.m3u8`, `.ts`, `thumb.jpg`, `meta.json`) **tidak** disimpan di repo 
 | `reynardmali7/filem-data-1` | Kosong (~0.17 MB) | Siap dipakai jika dipanggil manual dengan `--repo filem-data-1` |
 | `reynardmali7/filem-data-2` | Terisi (~9.7 GB di GitHub) | `j3332/` (`2:44:21`, 1.210 segmen `.ts`, 12.28 GB — teruji streaming lancar!) |
 
-> **Catatan:** Auto-selector (`select_or_create_data_repo`) memeriksa repo data bernomor terakhir (`filem-data-2`). Karena `filem-data-2` sudah > 5.000 MB, upload otomatis berikutnya akan membuat `filem-data-3` — atau Anda bisa memakai `filem-data-1` yang masih kosong dengan menambahkan `--repo filem-data-1`.
+> **Catatan:** Auto-selector (`select_or_create_data_repo`, `always_new=True`) **selalu otomatis membuat repo `filem-data-N` baru untuk setiap film baru** (`filem-data-3`, `filem-data-4`, dst.). Resume upload terhenti tetap melanjutkan ke repo terkunci (`.upload_state.json`), dan override manual tetap bisa pakai `--repo <nama>`.
 
 ---
 

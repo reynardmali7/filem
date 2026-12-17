@@ -12,7 +12,7 @@ Yang terjadi otomatis:
 1. **Stream-Copy cepat (`-c copy`)**: memotong video H.264/AAC langsung tanpa re-encode dengan target ukuran **~3 MB per `.ts`** (ubah lewat `--chunk-mb` atau `--segment-time`; gunakan `--reencode` / `--crf` / `--max-height` jika ingin kompres ulang).
 2. **Mode Upload Turbo (default)**: upload biner langsung lewat shallow blobless `git push` (`compression=0`, tanpa +33% base64, reset temp otomatis tiap 3 batch) dengan batas aman **≤ 50 file & ≤ 150 MB per batch**, lengkap dengan kecepatan `MB/s` dan **ETA**.
    *(Gunakan `--upload-mode api` jika ingin fallback ke REST API blobs.)*
-3. **Multi-Repo Otomatis (`filem-data-1`, `filem-data-2`, ...)**: otomatis memilih/membuat repo data, update `clips.json` di `reynardmali7/filem`, lalu **menghapus folder HLS lokal** agar PC tetap kosong (`--keep-local` untuk mempertahankan salinan lokal).
+3. **Multi-Repo Otomatis (`filem-data-1`, `filem-data-2`, ...)**: **selalu otomatis membuat repo `filem-data-N` baru untuk setiap film baru** (1 film baru = 1 repo baru), update `clips.json` di `reynardmali7/filem`, lalu **menghapus folder HLS lokal** agar PC tetap kosong (`--keep-local` untuk mempertahankan salinan lokal, `--repo <nama>` jika ingin override manual).
 4. **Aman Ctrl+C & Resume**: baik saat FFmpeg maupun saat upload batch, jalankan ulang perintah yang sama atau `python manage.py resume -f "nama folder"` — file yang sudah selesai otomatis dilewati.
 
 ## Perintah Tambahan

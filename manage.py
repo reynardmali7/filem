@@ -569,7 +569,7 @@ def _cmd_status() -> None:
             local_folders.append(entry.name)
             local_clip_bytes += sum(f.stat().st_size for f in entry.rglob("*") if f.is_file())
 
-    print("\n=== Status Disk Lokal (C:\\HSL) ===")
+    print(f"\n=== Status Disk Lokal ({ROOT_DIR}) ===")
     print(
         f"  Folder clip lokal: {len(local_folders)} ({local_clip_bytes / (1024*1024):.2f} MB)"
         + (f" -> {', '.join(local_folders)}" if local_folders else "")
