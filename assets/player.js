@@ -568,6 +568,24 @@
     return await repoResp.json();
   }
 
+  async function fetchOptionalPreviews() {
+    const urls = isFileProtocol
+      ? [DEFAULT_REPO_RAW_BASE + "live_previews.json"]
+      : ["./live_previews.json", DEFAULT_REPO_RAW_BASE + "live_previews.json"];
+    for (const u of urls) {
+      try {
+        const resp = await fetch(u, { cache: "no-store" });
+        if (resp.ok) {
+          const parsed = await resp.json();
+          if (Array.isArray(parsed.clips)) return parsed.clips;
+        }
+      } catch {
+        // Optional file, ignore if absent
+      }
+    }
+    return [];
+  }
+
   async function init() {
     try {
       const data = await fetchManifest();
@@ -575,7 +593,15 @@
         repoRawBase = data.repo.rawUrl;
       }
 
-      allClips = Array.isArray(data.clips) ? data.clips : [];
+      const mainClips = Array.isArray(data.clips) ? data.clips : [];
+      const previewClips = await fetchOptionalPreviews();
+      const existingIds = new Set(mainClips.map((c) => c.id));
+      const merged = [
+        ...mainClips,
+        ...previewClips.filter((p) => p && p.id && !existingIds.has(p.id)),
+      ];
+
+      allClips = merged;
       filteredClips = [...allClips];
 
       clipCountBadge.textContent = `${allClips.length} Clip`;

@@ -56,6 +56,8 @@ PLAYER_ALLOWLIST = [
     "README.md",
     ".gitignore",
     ".nojekyll",
+    "live_previews.json",
+    "previews",
 ]
 
 
@@ -71,7 +73,11 @@ def push_player_only(message: str = "Update HLS player and Python toolkit") -> N
     _run(["git", "add", "--", *existing_paths])
 
     staged = _run(["git", "diff", "--cached", "--name-only"]).stdout.strip().splitlines()
-    bad = [f for f in staged if f.lower().endswith((".ts", ".m3u8", ".mp4", ".mkv"))]
+    bad = [
+        f for f in staged
+        if f.lower().endswith((".ts", ".mp4", ".mkv"))
+        or (f.lower().endswith(".m3u8") and not f.startswith("previews/"))
+    ]
     if bad:
         _run(["git", "reset", "HEAD"], check=False)
         raise RuntimeError(f"Dibatalkan! Ada file video ikut ter-stage: {bad[:5]}")

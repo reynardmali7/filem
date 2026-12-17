@@ -65,6 +65,7 @@ from scripts.serve import run_server
 
 SUBCOMMANDS = {
     "resume",
+    "preview",
     "watch",
     "serve",
     "list",
@@ -189,9 +190,11 @@ def _upload_clip_and_register(
         print(f'Untuk lanjut lain waktu tanpa convert ulang:\n  python manage.py resume -f "{out_dir.name}"')
         raise SystemExit(130)
 
-    # 5. Update clips.json (lokal & langsung ke repo utama via API tanpa git bloat)
+    # 5. Update clips.json (selalu ambil SHA & isi terbaru right before put agar aman dari konflik)
+    fresh_manifest, fresh_sha = gh.fetch_remote_json(REPO_NAME, "clips.json", REPO_BRANCH)
+    latest_clips = list((fresh_manifest or load_manifest()).get("clips", []))
     clip_entry = inspect_clip_folder(out_dir, repo_full_name=repo_full, branch=branch)
-    merged_clips = upsert_clip_in_list(base_clips, clip_entry)
+    merged_clips = upsert_clip_in_list(latest_clips, clip_entry)
     payload = save_manifest(merged_clips)
     content_bytes = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -201,7 +204,7 @@ def _upload_clip_and_register(
         content_bytes=content_bytes,
         message=f"Register HLS clip: {out_dir.name} ({repo_short})",
         branch=REPO_BRANCH,
-        sha=remote_sha,
+        sha=fresh_sha,
     )
     print(f"[Manifest] clips.json di {REPO_OWNER}/{REPO_NAME} diperbarui ({payload['count']} clip).")
 
@@ -322,6 +325,111 @@ def _run_direct_convert(argv: list[str]) -> int:
         max_repo_files=args.max_repo_files,
     )
     return 0
+
+
+def _cmd_preview(folder_name: str, repo_override: str | None = None, publish: bool = True) -> None:
+    """Buat playlist preview live dari segmen .ts yang SUDAH ter-upload di repo data (read-only terhadap repo data!)."""
+    import math
+    from datetime import datetime, timezone
+    from scripts.build_manifest import _format_duration
+    from scripts.convert_to_hls import _parse_m3u8_entries
+    from scripts.github_api import raw_github_url
+
+    target = sanitize_folder_name(folder_name)
+    gh = GitHubAPIClient(owner=REPO_OWNER)
+
+    if repo_override:
+        repo_short = repo_override.split("/", 1)[1] if "/" in repo_override else repo_override
+        branch = DEFAULT_BRANCH
+    else:
+        found = _find_partial_repo_for_folder(gh, target)
+        if not found:
+            raise RuntimeError(f"Belum ada segmen '{target}/' yang ter-upload di repo {DATA_REPO_PREFIX}*.")
+        repo_short, branch = found
+
+    _, tree_sha = gh.get_branch_head(repo_short, branch)
+    blobs = gh.get_repo_tree_blobs(repo_short, tree_sha)
+    prefix = f"{target}/"
+    uploaded_ts = {
+        p[len(prefix):] for p in blobs if p.startswith(prefix) and p.lower().endswith(".ts")
+    }
+    if not uploaded_ts:
+        raise RuntimeError(f"Belum ada file .ts untuk '{target}/' di {REPO_OWNER}/{repo_short}.")
+
+    # Ambil durasi akurat dari index.m3u8 lokal jika ada (read-only), else estimasi 8s/segmen
+    local_m3u8 = ROOT_DIR / target / "index.m3u8"
+    dur_map: dict[str, float] = {}
+    if local_m3u8.is_file():
+        entries, _ = _parse_m3u8_entries(local_m3u8)
+        for e in entries:
+            if e["type"] == "seg":
+                dur_map[str(e["file"])] = float(e["duration"])
+
+    ordered_ts = sorted(uploaded_ts)
+    seg_durs = [dur_map.get(name, 8.0) for name in ordered_ts]
+    target_dur = max(1, math.ceil(max(seg_durs)))
+    total_dur = sum(seg_durs)
+
+    lines = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:6",
+        f"#EXT-X-TARGETDURATION:{target_dur}",
+        "#EXT-X-MEDIA-SEQUENCE:0",
+        "#EXT-X-PLAYLIST-TYPE:VOD",
+    ]
+    for name, dur in zip(ordered_ts, seg_durs):
+        url = raw_github_url(REPO_OWNER, repo_short, branch, f"{target}/{name}")
+        lines.append(f"#EXTINF:{dur:.6f},")
+        lines.append(url)
+    lines.append("#EXT-X-ENDLIST")
+
+    previews_dir = ROOT_DIR / "previews"
+    previews_dir.mkdir(exist_ok=True)
+    m3u8_rel = f"previews/{target}.m3u8"
+    (ROOT_DIR / m3u8_rel).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # Baca live_previews.json lokal
+    lp_path = ROOT_DIR / "live_previews.json"
+    existing_lp: list[dict] = []
+    if lp_path.is_file():
+        try:
+            existing_lp = list(json.loads(lp_path.read_text(encoding="utf-8")).get("clips", []))
+        except (OSError, json.JSONDecodeError):
+            existing_lp = []
+
+    repo_full = f"{REPO_OWNER}/{repo_short}"
+    preview_entry = {
+        "id": target,
+        "folder": target,
+        "title": f"{target} (Live Upload Preview — {len(ordered_ts)} ts)",
+        "description": f"Preview live streaming langsung dari {repo_full} ({len(ordered_ts)} segmen .ts yang sudah ter-upload sejauh ini).",
+        "tags": ["preview", "uploading", repo_short],
+        "repo": repo_full,
+        "branch": branch,
+        "src": m3u8_rel,
+        "remoteUrl": raw_github_url(REPO_OWNER, REPO_NAME, REPO_BRANCH, m3u8_rel),
+        "thumbnail": None,
+        "remoteThumbnail": None,
+        "duration": round(total_dur, 2),
+        "durationLabel": _format_duration(total_dur),
+        "segments": len(ordered_ts),
+        "sizeMB": 0,
+        "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    merged = upsert_clip_in_list(existing_lp, preview_entry)
+    lp_payload = {
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "count": len(merged),
+        "clips": merged,
+    }
+    lp_path.write_text(json.dumps(lp_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(
+        f"[Preview] Dibuat {m3u8_rel} ({len(ordered_ts)} segmen .ts = {_format_duration(total_dur)}) "
+        f"streaming langsung dari {repo_full}!"
+    )
+
+    if publish:
+        push_player_only(message=f"Update live preview: {target} ({len(ordered_ts)} ts)")
 
 
 def _cmd_watch(folder_name: str, total_ts: int | None, every_ts: int = 10) -> None:
@@ -518,6 +626,11 @@ def _run_subcommand(argv: list[str]) -> int:
     p_resume.add_argument("--max-repo-files", type=int, default=MAX_REPO_FILES)
     p_resume.add_argument("--keep-local", action="store_true")
 
+    p_prev = sub.add_parser("preview", help="Buat & tampilkan preview live dari segmen .ts yang sudah ter-upload")
+    p_prev.add_argument("-f", "--folder", required=True, help="Nama folder clip yang sedang di-upload")
+    p_prev.add_argument("--repo", default=None, help="Nama repo data (opsional, otomatis dideteksi)")
+    p_prev.add_argument("--local-only", action="store_true", help="Jangan push ke GitHub Pages, simpan lokal saja")
+
     p_watch = sub.add_parser("watch", help="Pantau read-only progress konversi .ts & ETA yang sedang berjalan")
     p_watch.add_argument("-f", "--folder", required=True, help="Nama folder clip yang sedang dikonversi")
     p_watch.add_argument("--total", type=int, default=None, help="Estimasi total file .ts (misal 494)")
@@ -568,6 +681,8 @@ def _run_subcommand(argv: list[str]) -> int:
             max_repo_mb=args.max_repo_mb,
             max_repo_files=args.max_repo_files,
         )
+    elif args.command == "preview":
+        _cmd_preview(args.folder, repo_override=args.repo, publish=not args.local_only)
     elif args.command == "watch":
         _cmd_watch(args.folder, total_ts=args.total, every_ts=args.every)
     elif args.command == "serve":
