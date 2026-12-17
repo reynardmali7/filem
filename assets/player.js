@@ -1,11 +1,16 @@
 (() => {
   "use strict";
 
+  const DEFAULT_REPO_RAW_BASE =
+    "https://raw.githubusercontent.com/reynardmali7/filem/main/";
+
   const videoEl = document.getElementById("videoPlayer");
   const statusEl = document.getElementById("playerStatus");
+  const sourceModeBadge = document.getElementById("sourceModeBadge");
   const clipCountBadge = document.getElementById("clipCountBadge");
   const clipTitleEl = document.getElementById("clipTitle");
   const clipDescEl = document.getElementById("clipDescription");
+  const metaSourceModeEl = document.getElementById("metaSourceMode");
   const metaResolutionEl = document.getElementById("metaResolution");
   const metaDurationEl = document.getElementById("metaDuration");
   const metaSegmentsEl = document.getElementById("metaSegments");
@@ -19,15 +24,52 @@
   const autoNextToggle = document.getElementById("autoNextToggle");
   const qualitySelect = document.getElementById("qualitySelect");
   const copyLinkBtn = document.getElementById("copyLinkBtn");
-  const protocolWarning = document.getElementById("protocolWarning");
+  const protocolNotice = document.getElementById("protocolNotice");
 
+  const isFileProtocol = window.location.protocol === "file:";
+  const host = window.location.hostname;
+  const isLocalHost =
+    !isFileProtocol &&
+    (host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host.startsWith("192.168.") ||
+      host.startsWith("10.") ||
+      host.endsWith(".local"));
+
+  let repoRawBase = DEFAULT_REPO_RAW_BASE;
   let allClips = [];
   let filteredClips = [];
   let activeClipId = null;
   let hlsInstance = null;
+  let loadToken = 0;
 
-  if (window.location.protocol === "file:") {
-    protocolWarning.classList.remove("hidden");
+  if (isFileProtocol) {
+    protocolNotice.classList.remove("hidden");
+  }
+
+  function encodePath(relPath) {
+    return relPath
+      .replace(/^\/+/, "")
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/");
+  }
+
+  function toLocalUrl(relPath) {
+    return "./" + encodePath(relPath);
+  }
+
+  function toRepoRawUrl(relPath) {
+    return repoRawBase + encodePath(relPath);
+  }
+
+  function setModeBadge(mode, detail = "") {
+    const isLocal = mode === "LOKAL";
+    sourceModeBadge.textContent = isLocal ? "● LOKAL" : "● REPO";
+    sourceModeBadge.classList.toggle("mode-local", isLocal);
+    sourceModeBadge.classList.toggle("mode-repo", !isLocal);
+    metaSourceModeEl.textContent = `Sumber: ${detail || mode}`;
   }
 
   function showStatus(message, isError = false) {
@@ -51,8 +93,51 @@
     qualitySelect.innerHTML = "";
   }
 
-  function encodeRelativePath(relPath) {
-    return "./" + relPath.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
+  async function urlExists(url) {
+    try {
+      const resp = await fetch(url, { method: "HEAD", cache: "no-store" });
+      if (resp.ok) return true;
+      if (resp.status === 405) {
+        const getResp = await fetch(url, { cache: "no-store" });
+        return getResp.ok;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Cek sumber stream:
+   * - Jika dijalankan lokal (localhost/LAN) dan file lokal ada -> play LOKAL
+   * - Jika dijalankan di GitHub Pages / repo -> play dari REPO (fallback raw.githubusercontent jika Pages masih rebuild)
+   * - Jika dibuka langsung lewat file:// -> otomatis play dari REPO
+   */
+  async function resolveStream(relPath) {
+    const localUrl = toLocalUrl(relPath);
+    const repoUrl = toRepoRawUrl(relPath);
+
+    if (isFileProtocol) {
+      return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (raw)" };
+    }
+
+    if (isLocalHost) {
+      if (await urlExists(localUrl)) {
+        return { url: localUrl, mode: "LOKAL", detail: "Lokal (server lokal)" };
+      }
+      return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (fallback)" };
+    }
+
+    // Dijalankan di repo / GitHub Pages / web hosting
+    if (await urlExists(localUrl)) {
+      return { url: localUrl, mode: "REPO", detail: "Repo (GitHub Pages)" };
+    }
+    return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (raw)" };
+  }
+
+  function resolveThumbnailUrl(relPath) {
+    if (!relPath) return null;
+    return isFileProtocol ? toRepoRawUrl(relPath) : toLocalUrl(relPath);
   }
 
   function updateNavButtons() {
@@ -62,12 +147,13 @@
   }
 
   function updateUrlParam(clipId) {
+    if (isFileProtocol) return;
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("clip", clipId);
       window.history.replaceState({}, "", url.toString());
     } catch {
-      // Ignore if history API unavailable
+      // Ignore
     }
   }
 
@@ -106,15 +192,16 @@
     qualitySelect.classList.remove("hidden");
   }
 
-  function loadClip(clip, { autoplay = false } = {}) {
+  async function loadClip(clip, { autoplay = false } = {}) {
     if (!clip) return;
+    const myToken = ++loadToken;
     activeClipId = clip.id;
     updateUrlParam(clip.id);
     updateNavButtons();
     highlightActivePlaylistItem();
 
     clipTitleEl.textContent = clip.title || clip.id;
-    clipDescEl.textContent = clip.description || `Folder clip: clips/${clip.id}/`;
+    clipDescEl.textContent = clip.description || `Folder: ${clip.folder || clip.id}/`;
     metaResolutionEl.textContent = "Resolusi: —";
     metaDurationEl.textContent = `Durasi: ${clip.durationLabel || "—"}`;
     metaSegmentsEl.textContent = `Segmen: ${clip.segments ?? 0} (.ts)`;
@@ -122,15 +209,21 @@
     metaSourceEl.textContent = clip.src;
     renderTags(clip.tags);
 
-    if (clip.thumbnail) {
-      videoEl.poster = encodeRelativePath(clip.thumbnail);
+    const posterUrl = resolveThumbnailUrl(clip.thumbnail);
+    if (posterUrl) {
+      videoEl.poster = posterUrl;
     } else {
       videoEl.removeAttribute("poster");
     }
 
-    const streamUrl = encodeRelativePath(clip.src);
     destroyHls();
-    showStatus("Memuat stream HLS...");
+    showStatus("Mengecek sumber (lokal / repo)...");
+
+    const resolved = await resolveStream(clip.src);
+    if (myToken !== loadToken) return;
+
+    setModeBadge(resolved.mode, resolved.detail);
+    showStatus(`Memuat stream (${resolved.mode})...`);
 
     if (window.Hls && window.Hls.isSupported()) {
       hlsInstance = new window.Hls({
@@ -138,7 +231,7 @@
         lowLatencyMode: false,
       });
 
-      hlsInstance.loadSource(streamUrl);
+      hlsInstance.loadSource(resolved.url);
       hlsInstance.attachMedia(videoEl);
 
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, (_event, data) => {
@@ -152,9 +245,9 @@
       hlsInstance.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
           if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-            showStatus("Error jaringan saat memuat HLS (.m3u8/.ts).", true);
+            showStatus(`Error jaringan saat memuat HLS (${resolved.mode}).`, true);
           } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
-            showStatus("Mencoba memulihkan error media...", true);
+            showStatus("Memulihkan error media...", true);
             hlsInstance.recoverMediaError();
           } else {
             showStatus(`Gagal memutar HLS: ${data.details}`, true);
@@ -163,8 +256,7 @@
         }
       });
     } else if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
-      // Safari / iOS native HLS
-      videoEl.src = streamUrl;
+      videoEl.src = resolved.url;
       videoEl.addEventListener(
         "loadedmetadata",
         () => {
@@ -200,7 +292,7 @@
       empty.className = "empty-state";
       empty.innerHTML = allClips.length
         ? "Tidak ada clip yang cocok dengan pencarian."
-        : "Belum ada clip di folder <code>clips/</code>.<br/>Jalankan <code>python manage.py convert video.mp4</code> lalu <code>python manage.py scan</code>.";
+        : 'Belum ada clip.<br/>Jalankan <code>python manage.py "video.mp4" -f "nama folder"</code>.';
       playlistEl.appendChild(empty);
       return;
     }
@@ -215,11 +307,17 @@
       const thumbWrap = document.createElement("div");
       thumbWrap.className = "thumb-wrap";
 
-      if (clip.thumbnail) {
+      const thumbUrl = resolveThumbnailUrl(clip.thumbnail);
+      if (thumbUrl) {
         const img = document.createElement("img");
-        img.src = encodeRelativePath(clip.thumbnail);
+        img.src = thumbUrl;
         img.alt = clip.title || clip.id;
         img.loading = "lazy";
+        img.onerror = () => {
+          if (clip.thumbnail && img.src !== toRepoRawUrl(clip.thumbnail)) {
+            img.src = toRepoRawUrl(clip.thumbnail);
+          }
+        };
         thumbWrap.appendChild(img);
       } else {
         const fallback = document.createElement("span");
@@ -242,7 +340,7 @@
 
       const meta = document.createElement("div");
       meta.className = "clip-item-meta";
-      meta.textContent = `${clip.segments ?? 0} segmen • ${clip.sizeMB ?? 0} MB`;
+      meta.textContent = `${clip.folder || clip.id}/ • ${clip.segments ?? 0} segmen • ${clip.sizeMB ?? 0} MB`;
 
       body.appendChild(title);
       body.appendChild(meta);
@@ -294,6 +392,7 @@
       filteredClips = allClips.filter((c) => {
         const hay = [
           c.id,
+          c.folder,
           c.title,
           c.description,
           ...(Array.isArray(c.tags) ? c.tags : []),
@@ -339,17 +438,39 @@
     }
   });
 
+  async function fetchManifest() {
+    if (!isFileProtocol) {
+      try {
+        const resp = await fetch("./clips.json", { cache: "no-store" });
+        if (resp.ok) {
+          return await resp.json();
+        }
+      } catch {
+        // fallback ke repo
+      }
+    }
+
+    const repoResp = await fetch(DEFAULT_REPO_RAW_BASE + "clips.json", {
+      cache: "no-store",
+    });
+    if (!repoResp.ok) {
+      throw new Error(`HTTP ${repoResp.status}`);
+    }
+    return await repoResp.json();
+  }
+
   async function init() {
     try {
-      const resp = await fetch("./clips.json", { cache: "no-store" });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
+      const data = await fetchManifest();
+      if (data.repo && data.repo.rawUrl) {
+        repoRawBase = data.repo.rawUrl;
       }
-      const data = await resp.json();
+
       allClips = Array.isArray(data.clips) ? data.clips : [];
       filteredClips = [...allClips];
 
       clipCountBadge.textContent = `${allClips.length} Clip`;
+      setModeBadge(isLocalHost ? "LOKAL" : "REPO");
       renderPlaylist(filteredClips);
 
       if (allClips.length > 0) {
@@ -366,7 +487,7 @@
       clipCountBadge.textContent = "Error";
       showStatus(`Gagal memuat clips.json (${err.message})`, true);
       playlistEl.innerHTML =
-        '<div class="empty-state">Gagal membaca <code>clips.json</code>. Pastikan dijalankan lewat server HTTP (<code>python manage.py serve</code>).</div>';
+        '<div class="empty-state">Gagal membaca <code>clips.json</code>.</div>';
     }
   }
 

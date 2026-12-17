@@ -1,12 +1,18 @@
-"""Helper Python untuk validasi ukuran file, commit/push Git, dan setup GitHub Pages."""
+"""Helper Python untuk validasi ukuran file, upload/push ke GitHub, dan GitHub Pages."""
 
 from __future__ import annotations
 
 import json
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
-from scripts.build_manifest import ROOT_DIR, build_manifest
+from scripts.build_manifest import (
+    REPO_NAME,
+    REPO_OWNER,
+    ROOT_DIR,
+    build_manifest,
+)
 
 GITHUB_MAX_FILE_BYTES = 100 * 1024 * 1024  # 100 MB hard limit GitHub
 GITHUB_WARN_FILE_BYTES = 50 * 1024 * 1024  # 50 MB warning threshold
@@ -21,12 +27,13 @@ def _run(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess[str]
     return res
 
 
-def check_file_sizes() -> tuple[list[tuple[Path, float]], list[tuple[Path, float]]]:
+def check_file_sizes(target_dir: Path | None = None) -> tuple[list[tuple[Path, float]], list[tuple[Path, float]]]:
     """Periksa apakah ada file yang melebihi batas ukuran GitHub."""
     oversized: list[tuple[Path, float]] = []
     warnings: list[tuple[Path, float]] = []
+    scan_root = target_dir or ROOT_DIR
 
-    for path in ROOT_DIR.rglob("*"):
+    for path in scan_root.rglob("*"):
         if not path.is_file():
             continue
         if ".git" in path.parts or "raw_videos" in path.parts:
@@ -41,12 +48,16 @@ def check_file_sizes() -> tuple[list[tuple[Path, float]], list[tuple[Path, float
     return oversized, warnings
 
 
-def git_push(message: str = "Update HLS clips and player") -> None:
-    """Rescan clips.json, cek ukuran file, lalu git add, commit, dan push."""
+def git_push(
+    message: str = "Update HLS clips",
+    folder_name: str | None = None,
+) -> None:
+    """Rescan clips.json, cek ukuran file, lalu commit & push ke GitHub."""
     manifest = build_manifest()
     print(f"[Manifest] {manifest['count']} clip tercatat di clips.json")
 
-    oversized, warnings = check_file_sizes()
+    target_path = (ROOT_DIR / folder_name) if folder_name else None
+    oversized, warnings = check_file_sizes(target_path)
     for rel, mb in warnings:
         print(f"[PERINGATAN] File > 50 MB: {rel} ({mb} MB)")
     if oversized:
@@ -55,7 +66,11 @@ def git_push(message: str = "Update HLS clips and player") -> None:
             f"Ada file melebihi batas 100 MB GitHub! Perkecil durasi segmen HLS:\n{details}"
         )
 
-    _run(["git", "add", "-A"])
+    if folder_name:
+        _run(["git", "add", folder_name, "clips.json"])
+    else:
+        _run(["git", "add", "-A"])
+
     status = _run(["git", "status", "--porcelain"]).stdout.strip()
     if not status:
         print("[Git] Tidak ada perubahan untuk di-commit.")
@@ -68,10 +83,18 @@ def git_push(message: str = "Update HLS clips and player") -> None:
         print(push_res.stdout.strip())
     if push_res.stderr.strip():
         print(push_res.stderr.strip())
-    print("[OK] Push ke origin/main selesai.")
+
+    print("[OK] Upload ke GitHub selesai!")
+    if folder_name:
+        enc = quote(folder_name)
+        print(f"  - Repo folder : https://github.com/{REPO_OWNER}/{REPO_NAME}/tree/main/{enc}")
+        print(f"  - Player live : https://{REPO_OWNER}.github.io/{REPO_NAME}/?clip={enc}")
 
 
-def enable_github_pages(repo: str = "reynardmali7/filem", branch: str = "main") -> dict:
+def enable_github_pages(
+    repo: str = f"{REPO_OWNER}/{REPO_NAME}",
+    branch: str = "main",
+) -> dict:
     """Aktifkan atau cek status GitHub Pages untuk repo via gh api."""
     check_res = _run(["gh", "api", f"repos/{repo}/pages"], check=False)
     if check_res.returncode == 0:
@@ -81,15 +104,7 @@ def enable_github_pages(repo: str = "reynardmali7/filem", branch: str = "main") 
 
     payload = json.dumps({"source": {"branch": branch, "path": "/"}})
     create_res = subprocess.run(
-        [
-            "gh",
-            "api",
-            "--method",
-            "POST",
-            f"repos/{repo}/pages",
-            "--input",
-            "-",
-        ],
+        ["gh", "api", "--method", "POST", f"repos/{repo}/pages", "--input", "-"],
         cwd=ROOT_DIR,
         input=payload,
         text=True,

@@ -1,9 +1,18 @@
 {
-  "generatedAt": "2026-12-17T08:33:51Z",
+  "repo": {
+    "owner": "reynardmali7",
+    "name": "filem",
+    "branch": "main",
+    "pagesUrl": "https://reynardmali7.github.io/filem/",
+    "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
+    "githubUrl": "https://github.com/reynardmali7/filem"
+  },
+  "generatedAt": "2026-12-17T08:40:00Z",
   "count": 1,
   "clips": [
     {
       "id": "sample-clip",
+      "folder": "sample-clip",
       "title": "Sample Clip — Uji Coba HLS",
       "description": "Clip uji coba bawaan untuk memastikan player HLS (.m3u8 + .ts) berjalan lancar.",
       "tags": [
@@ -11,8 +20,8 @@
         "hls",
         "720p"
       ],
-      "src": "clips/sample-clip/index.m3u8",
-      "thumbnail": "clips/sample-clip/thumb.jpg",
+      "src": "sample-clip/index.m3u8",
+      "thumbnail": "sample-clip/thumb.jpg",
       "duration": 12.0,
       "durationLabel": "00:12",
       "segments": 3,

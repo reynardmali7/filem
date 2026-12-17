@@ -1,65 +1,36 @@
-# FILEM — HLS Video Clip Player (Python Toolkit)
+# FILEM — Simple HLS Video Clip Player (Python)
 
-Player video clip berbasis **HLS (`.m3u8` + `.ts`)** dengan `index.html` di root repo dan data video clip tersimpan rapi di subfolder `clips/<nama-clip>/`. Seluruh workflow konversi video, scan playlist, preview server lokal, dan deploy Git dikelola dengan **Python**.
+Player HLS (`.m3u8` + `.ts`) sederhana. Setiap video clip tersimpan langsung di subfolder root repo (`<nama folder>/`).
 
-## Struktur Folder
+## Cara Pakai (1 Perintah)
 
-```text
-.
-├── index.html               # Halaman utama HLS Video Clip Player
-├── clips.json               # Manifest playlist otomatis (dibuat oleh Python)
-├── manage.py                # CLI Python utama
-├── assets/
-│   ├── style.css            # Styling dark cinema UI
-│   └── player.js            # Kontrol player (hls.js + fallback Safari)
-├── scripts/
-│   ├── convert_to_hls.py    # Convert video (.mp4/.mkv/dll) -> .m3u8 + .ts + thumb.jpg
-│   ├── build_manifest.py    # Auto-scan clips/*/*.m3u8 -> clips.json
-│   ├── serve.py             # Local HTTP server dengan MIME HLS & CORS
-│   └── deploy_git.py        # Cek ukuran file (<100MB), commit, push, & GitHub Pages
-└── clips/
-    └── <nama-clip>/
-        ├── index.m3u8       # Playlist HLS
-        ├── seg_000.ts       # Segmen video HLS
-        ├── thumb.jpg        # Thumbnail otomatis (opsional)
-        └── meta.json        # Judul, deskripsi, tag (opsional)
+Konversi video ke HLS di `<nama folder>/`, perbarui `clips.json`, dan langsung upload ke `https://github.com/reynardmali7/filem/<nama folder>`:
+
+```powershell
+python manage.py "video.mp4" -f "nama folder"
 ```
 
-## Perintah Python (`manage.py`)
+Opsi tambahan:
+- `--title "Judul Clip"` — atur judul yang tampil di player
+- `--no-push` — konversi lokal saja tanpa upload ke GitHub
+- `--max-height 1080` — ubah resolusi maksimal (default `720`, isi `0` untuk ukuran asli)
 
-1. **Konversi 1 file video menjadi HLS:**
-   ```powershell
-   python manage.py convert "path\ke\video.mp4" --title "Judul Clip" --desc "Deskripsi singkat" --tags "aksi,hd"
-   ```
+## Preview Lokal vs Repo (Otomatis)
 
-2. **Konversi semua video di satu folder sekaligus:**
-   ```powershell
-   python manage.py batch raw_videos
-   ```
+Player di `index.html` otomatis mendeteksi sumbernya:
+- **Lokal** (`python manage.py serve`): jika folder clip ada di lokal, langsung putar dari **LOKAL** (`● LOKAL`).
+- **Repo / GitHub Pages** (`https://reynardmali7.github.io/filem/`) atau dibuka langsung via `file://`: otomatis putar dari **REPO** (`● REPO`).
 
-3. **Jika sudah punya folder `.m3u8` + `.ts` siap pakai:**
-   Cukup taruh folder clip ke dalam `clips/<nama-clip>/`, lalu jalankan:
-   ```powershell
-   python manage.py scan
-   ```
-   Script akan otomatis membaca durasi, jumlah segmen `.ts`, dan thumbnail lalu memperbarui `clips.json`.
+```powershell
+# Preview di lokal (otomatis buka browser & putar lokal)
+python manage.py serve
+```
 
-4. **Buat video sample uji coba:**
-   ```powershell
-   python manage.py sample --slug sample-clip --duration 12
-   ```
+## Perintah Tambahan
 
-5. **Preview lokal di browser:**
-   ```powershell
-   python manage.py serve --port 8000
-   ```
-
-6. **Commit & push ke GitHub (otomatis scan `clips.json` + cek limit 100 MB):**
-   ```powershell
-   python manage.py push -m "Tambah video clip baru"
-   ```
-
-7. **Aktifkan / cek URL GitHub Pages:**
-   ```powershell
-   python manage.py pages
-   ```
+```powershell
+python manage.py scan                  # Scan ulang semua folder .m3u8 -> clips.json
+python manage.py push -m "pesan"       # Upload perubahan ke GitHub
+python manage.py sample -f "tes-clip"  # Buat clip uji coba HLS
+python manage.py pages                 # Cek status GitHub Pages
+```

@@ -1,4 +1,4 @@
-"""Scan subfolder HLS di clips/ dan generate clips.json secara otomatis."""
+"""Scan semua subfolder HLS (.m3u8) di root repo dan generate clips.json."""
 
 from __future__ import annotations
 
@@ -9,24 +9,39 @@ from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLIPS_DIR = ROOT_DIR / "clips"
 MANIFEST_PATH = ROOT_DIR / "clips.json"
+
+REPO_OWNER = "reynardmali7"
+REPO_NAME = "filem"
+REPO_BRANCH = "main"
+
+IGNORED_DIRS = {
+    ".git",
+    ".github",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "assets",
+    "scripts",
+    "raw_videos",
+    "node_modules",
+}
 
 THUMB_CANDIDATES = ("thumb.jpg", "thumb.png", "thumb.webp", "poster.jpg", "poster.png")
 PLAYLIST_PRIORITY = ("master.m3u8", "index.m3u8", "playlist.m3u8")
 
 
-def _humanize_slug(slug: str) -> str:
-    words = re.split(r"[-_]+", slug.strip())
-    return " ".join(w.capitalize() for w in words if w) or slug
+def _humanize_name(name: str) -> str:
+    words = re.split(r"[-_\s]+", name.strip())
+    return " ".join(w.capitalize() for w in words if w) or name
 
 
-def _find_playlist(clip_dir: Path) -> Path | None:
+def _find_playlist(folder: Path) -> Path | None:
     for name in PLAYLIST_PRIORITY:
-        candidate = clip_dir / name
+        candidate = folder / name
         if candidate.is_file():
             return candidate
-    m3u8_files = sorted(clip_dir.glob("*.m3u8"))
+    m3u8_files = sorted(folder.glob("*.m3u8"))
     return m3u8_files[0] if m3u8_files else None
 
 
@@ -39,7 +54,6 @@ def _parse_media_playlist(m3u8_path: Path) -> tuple[float, int]:
 
     lines = [line.strip() for line in text.splitlines() if line.strip()]
 
-    # If this is a master playlist referencing variant .m3u8 playlists, inspect the first variant
     if any(line.startswith("#EXT-X-STREAM-INF") for line in lines):
         for line in lines:
             if not line.startswith("#") and line.lower().endswith(".m3u8"):
@@ -60,7 +74,6 @@ def _parse_media_playlist(m3u8_path: Path) -> tuple[float, int]:
             segments += 1
 
     if segments == 0:
-        # Fallback: count non-comment .ts/.m4s lines
         segments = sum(
             1
             for line in lines
@@ -71,9 +84,9 @@ def _parse_media_playlist(m3u8_path: Path) -> tuple[float, int]:
     return round(duration, 2), segments
 
 
-def _folder_size_bytes(clip_dir: Path) -> int:
+def _folder_size_bytes(folder: Path) -> int:
     total = 0
-    for item in clip_dir.rglob("*"):
+    for item in folder.rglob("*"):
         if item.is_file():
             try:
                 total += item.stat().st_size
@@ -92,22 +105,23 @@ def _format_duration(seconds: float) -> str:
 
 
 def build_manifest(
-    clips_dir: Path = CLIPS_DIR,
+    root_dir: Path = ROOT_DIR,
     manifest_path: Path = MANIFEST_PATH,
 ) -> dict[str, Any]:
-    """Scan all clip subfolders and write clips.json."""
-    clips_dir.mkdir(parents=True, exist_ok=True)
+    """Scan semua subfolder di root repo yang berisi .m3u8 lalu tulis clips.json."""
     clips: list[dict[str, Any]] = []
 
-    for entry in sorted(clips_dir.iterdir(), key=lambda p: p.name.lower()):
-        if not entry.is_dir() or entry.name.startswith("."):
+    for entry in sorted(root_dir.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_dir():
+            continue
+        if entry.name.startswith(".") or entry.name.lower() in IGNORED_DIRS:
             continue
 
         playlist = _find_playlist(entry)
         if playlist is None:
             continue
 
-        slug = entry.name
+        folder_name = entry.name
         meta_path = entry / "meta.json"
         meta: dict[str, Any] = {}
         if meta_path.is_file():
@@ -123,7 +137,7 @@ def build_manifest(
         for candidate_name in THUMB_CANDIDATES:
             cand = entry / candidate_name
             if cand.is_file():
-                thumb_rel = cand.relative_to(ROOT_DIR).as_posix()
+                thumb_rel = cand.relative_to(root_dir).as_posix()
                 break
 
         stat = playlist.stat()
@@ -133,11 +147,12 @@ def build_manifest(
 
         clips.append(
             {
-                "id": slug,
-                "title": str(meta.get("title") or _humanize_slug(slug)),
+                "id": folder_name,
+                "folder": folder_name,
+                "title": str(meta.get("title") or _humanize_name(folder_name)),
                 "description": str(meta.get("description") or ""),
                 "tags": list(meta.get("tags") or []),
-                "src": playlist.relative_to(ROOT_DIR).as_posix(),
+                "src": playlist.relative_to(root_dir).as_posix(),
                 "thumbnail": thumb_rel,
                 "duration": duration_sec,
                 "durationLabel": _format_duration(duration_sec),
@@ -148,6 +163,14 @@ def build_manifest(
         )
 
     payload = {
+        "repo": {
+            "owner": REPO_OWNER,
+            "name": REPO_NAME,
+            "branch": REPO_BRANCH,
+            "pagesUrl": f"https://{REPO_OWNER}.github.io/{REPO_NAME}/",
+            "rawUrl": f"https://raw.githubusercontent.com/{REPO_OWNER}/{REPO_NAME}/{REPO_BRANCH}/",
+            "githubUrl": f"https://github.com/{REPO_OWNER}/{REPO_NAME}",
+        },
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "count": len(clips),
         "clips": clips,
@@ -164,6 +187,6 @@ if __name__ == "__main__":
     print(f"Manifest diperbarui: {MANIFEST_PATH} ({result['count']} clip ditemukan)")
     for item in result["clips"]:
         print(
-            f"  - [{item['id']}] {item['title']} | {item['durationLabel']} "
+            f"  - [{item['folder']}] {item['title']} | {item['durationLabel']} "
             f"| {item['segments']} segmen | {item['sizeMB']} MB -> {item['src']}"
         )

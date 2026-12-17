@@ -19,6 +19,7 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <span id="sourceModeBadge" class="pill pill-mode">Mendeteksi...</span>
       <span id="clipCountBadge" class="pill">Memuat...</span>
       <button id="copyLinkBtn" class="btn btn-ghost" type="button" title="Salin tautan langsung ke clip ini">
         Salin Link
@@ -26,9 +27,9 @@
     </div>
   </header>
 
-  <div id="protocolWarning" class="banner banner-warn hidden" role="alert">
-    Halaman ini dibuka lewat <code>file://</code>. Browser memblokir pemuatan <code>.m3u8</code> &amp; <code>.ts</code> tanpa server HTTP.
-    Jalankan <code>python manage.py serve</code> atau buka melalui GitHub Pages.
+  <div id="protocolNotice" class="banner banner-info hidden" role="status">
+    Dibuka langsung lewat <code>file://</code> — player otomatis memutar stream dari repo GitHub.
+    Untuk memutar versi lokal, jalankan <code>python manage.py serve</code>.
   </div>
 
   <main class="layout">
@@ -49,7 +50,7 @@
           <div>
             <h2 id="clipTitle">Pilih video clip</h2>
             <p id="clipDescription" class="clip-desc">
-              Daftar video clip HLS akan dimuat otomatis dari <code>clips.json</code>.
+              Daftar video clip HLS dimuat otomatis dari <code>clips.json</code>.
             </p>
           </div>
           <div class="controls-bar">
@@ -64,6 +65,7 @@
         </div>
 
         <div class="meta-row">
+          <span id="metaSourceMode" class="meta-chip">Sumber: —</span>
           <span id="metaResolution" class="meta-chip">Resolusi: —</span>
           <span id="metaDuration" class="meta-chip">Durasi: —</span>
           <span id="metaSegments" class="meta-chip">Segmen: —</span>

@@ -1,4 +1,4 @@
-"""Konversi video ke HLS (.m3u8 + .ts) + thumbnail otomatis menggunakan Python & FFmpeg."""
+"""Konversi video ke HLS (.m3u8 + .ts) di folder root repo menggunakan Python & FFmpeg."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.build_manifest import CLIPS_DIR, build_manifest
+from scripts.build_manifest import IGNORED_DIRS, ROOT_DIR, build_manifest
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".flv", ".wmv"}
 
@@ -25,7 +25,6 @@ def find_ffmpeg() -> str:
         if exe.is_file():
             candidates.append(str(exe))
 
-    # Prioritaskan binary yang punya ffprobe di folder yang sama dan bukan dari ImageMagick
     for cand in candidates:
         parent = Path(cand).parent
         ffprobe_exe = parent / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
@@ -44,36 +43,43 @@ def find_ffmpeg() -> str:
     )
 
 
-def slugify(text: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower()).strip("-")
-    return slug or "video-clip"
+def sanitize_folder_name(name: str) -> str:
+    """Bersihkan nama folder dari karakter ilegal OS sambil mempertahankan spasi/huruf/angka."""
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    if not cleaned:
+        raise ValueError("Nama folder tidak boleh kosong.")
+    if cleaned.lower() in IGNORED_DIRS or cleaned.startswith("."):
+        raise ValueError(f"Nama folder '{cleaned}' dicadangkan oleh sistem, gunakan nama lain.")
+    return cleaned
 
 
 def convert_video_to_hls(
     input_path: Path,
-    slug: str | None = None,
+    folder_name: str | None = None,
     title: str | None = None,
     description: str = "",
     tags: list[str] | None = None,
     segment_time: int = 4,
     crf: int = 23,
     max_height: int | None = 720,
-    overwrite: bool = False,
+    overwrite: bool = True,
 ) -> Path:
-    """Convert file video menjadi subfolder HLS di clips/<slug>/."""
+    """Convert file video menjadi HLS di <ROOT>/<folder_name>/."""
     src = Path(input_path).resolve()
     if not src.is_file():
         raise FileNotFoundError(f"File video tidak ditemukan: {src}")
 
-    clip_slug = slugify(slug or src.stem)
-    clip_title = title or src.stem.replace("_", " ").replace("-", " ").strip()
-    out_dir = CLIPS_DIR / clip_slug
+    target_folder = sanitize_folder_name(folder_name or src.stem)
+    clip_title = title or target_folder
+    out_dir = ROOT_DIR / target_folder
 
     if out_dir.exists():
         if not overwrite:
             raise FileExistsError(
-                f"Folder clip sudah ada: {out_dir}. Gunakan --overwrite untuk menimpa."
+                f"Folder '{target_folder}' sudah ada. Gunakan --overwrite untuk menimpa."
             )
+        print(f"[Info] Menimpa folder lama: {target_folder}/")
         shutil.rmtree(out_dir)
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -85,7 +91,6 @@ def convert_video_to_hls(
 
     vf_filters: list[str] = []
     if max_height:
-        # Scale down only if video height > max_height, keep even dimensions
         vf_filters.append(f"scale=-2:'min({max_height},ih)'")
 
     cmd = [
@@ -133,12 +138,11 @@ def convert_video_to_hls(
         ]
     )
 
-    print(f"[FFmpeg] Mengonversi '{src.name}' -> clips/{clip_slug}/ ...")
+    print(f"[FFmpeg] Mengonversi '{src.name}' -> '{target_folder}/' ...")
     res = subprocess.run(cmd, text=True, capture_output=True)
     if res.returncode != 0:
         raise RuntimeError(f"FFmpeg gagal:\n{res.stderr[-1500:]}")
 
-    # Extract thumbnail frame (pada detik ke-1 atau frame pertama jika durasi pendek)
     thumb_cmd = [
         ffmpeg,
         "-y",
@@ -156,7 +160,6 @@ def convert_video_to_hls(
     ]
     thumb_res = subprocess.run(thumb_cmd, text=True, capture_output=True)
     if thumb_res.returncode != 0 or not thumb_path.is_file():
-        # Fallback ambil frame detik 0
         thumb_cmd[3] = "00:00:00"
         subprocess.run(thumb_cmd, text=True, capture_output=True)
 
@@ -178,14 +181,15 @@ def convert_video_to_hls(
 
 
 def create_sample_clip(
-    slug: str = "sample-clip",
+    folder_name: str = "sample-clip",
     title: str = "Sample Clip — Uji Coba HLS",
     duration: int = 12,
     overwrite: bool = True,
 ) -> Path:
-    """Buat 1 video clip HLS uji coba (visual + audio) langsung dengan Python & FFmpeg."""
+    """Buat 1 video clip HLS uji coba di <ROOT>/<folder_name>/."""
     ffmpeg = find_ffmpeg()
-    out_dir = CLIPS_DIR / slugify(slug)
+    target_folder = sanitize_folder_name(folder_name)
+    out_dir = ROOT_DIR / target_folder
     if out_dir.exists():
         if not overwrite:
             raise FileExistsError(f"Folder sample sudah ada: {out_dir}")
@@ -239,12 +243,11 @@ def create_sample_clip(
         str(playlist_path),
     ]
 
-    print(f"[FFmpeg] Membuat sample HLS ({duration}s) di clips/{out_dir.name}/ ...")
+    print(f"[FFmpeg] Membuat sample HLS ({duration}s) di '{target_folder}/' ...")
     res = subprocess.run(cmd, text=True, capture_output=True)
     if res.returncode != 0:
         raise RuntimeError(f"Gagal membuat sample HLS:\n{res.stderr[-1500:]}")
 
-    # Thumbnail dari segmen pertama
     first_ts = out_dir / "seg_000.ts"
     if first_ts.is_file():
         subprocess.run(
@@ -281,36 +284,3 @@ def create_sample_clip(
     build_manifest()
     print(f"[OK] Sample clip dibuat: {playlist_path}")
     return out_dir
-
-
-def batch_convert_folder(
-    source_dir: Path,
-    segment_time: int = 4,
-    crf: int = 23,
-    max_height: int | None = 720,
-    overwrite: bool = False,
-) -> list[Path]:
-    """Konversi semua file video di dalam satu folder ke clips/<nama>/."""
-    folder = Path(source_dir).resolve()
-    if not folder.is_dir():
-        raise NotADirectoryError(f"Folder sumber tidak ditemukan: {folder}")
-
-    videos = sorted(
-        p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS
-    )
-    if not videos:
-        print(f"Tidak ada file video ditemukan di: {folder}")
-        return []
-
-    outputs: list[Path] = []
-    for idx, video in enumerate(videos, start=1):
-        print(f"\n=== [{idx}/{len(videos)}] {video.name} ===")
-        out = convert_video_to_hls(
-            video,
-            segment_time=segment_time,
-            crf=crf,
-            max_height=max_height,
-            overwrite=overwrite,
-        )
-        outputs.append(out)
-    return outputs
