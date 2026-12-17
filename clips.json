@@ -7,8 +7,8 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T08:40:00Z",
-  "count": 1,
+  "generatedAt": "2026-12-17T08:48:08Z",
+  "count": 2,
   "clips": [
     {
       "id": "sample-clip",
@@ -27,6 +27,25 @@
       "segments": 3,
       "sizeMB": 3.61,
       "createdAt": "2026-12-17T08:33:28Z"
+    },
+    {
+      "id": "tes batch api",
+      "folder": "tes batch api",
+      "title": "tes batch api",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-1",
+      "branch": "main",
+      "src": "tes batch api/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-1/main/tes%20batch%20api/index.m3u8",
+      "thumbnail": "tes batch api/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-1/main/tes%20batch%20api/thumb.jpg",
+      "duration": 8.0,
+      "durationLabel": "00:08",
+      "segments": 4,
+      "fileCount": 7,
+      "sizeMB": 0.21,
+      "createdAt": "2026-12-17T08:47:41Z"
     }
   ]
 }
