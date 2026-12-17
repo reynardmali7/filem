@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-17T11:03:45Z",
+  "generatedAt": "2026-12-17T11:27:08Z",
   "count": 1,
   "clips": [
     {
       "id": "j3332",
       "folder": "j3332",
-      "title": "j3332 (Live Upload Preview — 678 ts)",
-      "description": "Preview live streaming langsung dari reynardmali7/filem-data-2 (678 segmen .ts yang sudah ter-upload sejauh ini).",
+      "title": "j3332 (Live Upload Preview — 912 ts)",
+      "description": "Preview live streaming langsung dari reynardmali7/filem-data-2 (912 segmen .ts yang sudah ter-upload sejauh ini).",
       "tags": [
         "preview",
         "uploading",
@@ -18,11 +18,11 @@
       "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/previews/j3332.m3u8",
       "thumbnail": null,
       "remoteThumbnail": null,
-      "duration": 5512.97,
-      "durationLabel": "1:31:53",
-      "segments": 678,
+      "duration": 7439.96,
+      "durationLabel": "2:04:00",
+      "segments": 912,
       "sizeMB": 0,
-      "createdAt": "2026-12-17T11:03:45Z"
+      "createdAt": "2026-12-17T11:27:08Z"
     }
   ]
 }
