@@ -1,36 +1,40 @@
-# FILEM — Simple HLS Video Clip Player (Python)
+# FILEM — HLS Video Clip Player (Multi-Repo & Zero-Local-Bloat)
 
-Player HLS (`.m3u8` + `.ts`) sederhana. Setiap video clip tersimpan langsung di subfolder root repo (`<nama folder>/`).
+Player HLS (`.m3u8` + `.ts`) sederhana berbasis Python dengan penyimpanan **multi-repo otomatis** (`filem-data-1`, `filem-data-2`, ...) dan **upload via GitHub API per batch** agar komputer lokal tidak penuh.
 
 ## Cara Pakai (1 Perintah)
-
-Konversi video ke HLS di `<nama folder>/`, perbarui `clips.json`, dan langsung upload ke `https://github.com/reynardmali7/filem/<nama folder>`:
 
 ```powershell
 python manage.py "video.mp4" -f "nama folder"
 ```
 
-Opsi tambahan:
-- `--title "Judul Clip"` — atur judul yang tampil di player
-- `--no-push` — konversi lokal saja tanpa upload ke GitHub
-- `--max-height 1080` — ubah resolusi maksimal (default `720`, isi `0` untuk ukuran asli)
+Yang dilakukan secara otomatis:
+1. **Durasi segmen HLS adaptif** (`ffprobe` + `ffmpeg`): video panjang otomatis memakai segmen lebih panjang (6s / 10s / 15s / 20s) agar jumlah file `.ts` tetap ringkas dan setiap file jauh di bawah batas 100 MB GitHub.
+2. **Multi-Repo otomatis**: cek kapasitas repo data aktif (`reynardmali7/filem-data-N`). Jika akan melewati **700 MB** atau **2.500 file**, otomatis membuat repo baru `filem-data-(N+1)`.
+3. **Upload aman per batch** (via GitHub API, tanpa membengkakkan `.git` lokal): setiap batch dibatasi **≤ 25 file** dan **≤ 35 MB**, dengan retry/backoff otomatis dan skip file yang sudah identik (aman dilanjutkan bila koneksi putus).
+4. **Update `clips.json`** di repo utama `reynardmali7/filem` secara otomatis.
+5. **Auto-hapus folder lokal** setelah upload selesai agar hardisk PC tetap kosong (tambahkan `--keep-local` jika ingin tetap menyimpan salinan lokal).
 
-## Preview Lokal vs Repo (Otomatis)
-
-Player di `index.html` otomatis mendeteksi sumbernya:
-- **Lokal** (`python manage.py serve`): jika folder clip ada di lokal, langsung putar dari **LOKAL** (`● LOKAL`).
-- **Repo / GitHub Pages** (`https://reynardmali7.github.io/filem/`) atau dibuka langsung via `file://`: otomatis putar dari **REPO** (`● REPO`).
-
+### Opsi Tambahan
 ```powershell
-# Preview di lokal (otomatis buka browser & putar lokal)
-python manage.py serve
+python manage.py "video.mp4" -f "clip-hd" --keep-local
+python manage.py "video.mp4" -f "clip-kecil" --crf 26 --max-height 480
+python manage.py "video.mp4" -f "clip-besar" --batch-files 15 --batch-mb 25
+python manage.py "video.mp4" -f "tes-lokal" --no-push
 ```
 
-## Perintah Tambahan
+## Perintah Pengelolaan
 
 ```powershell
-python manage.py scan                  # Scan ulang semua folder .m3u8 -> clips.json
-python manage.py push -m "pesan"       # Upload perubahan ke GitHub
-python manage.py sample -f "tes-clip"  # Buat clip uji coba HLS
-python manage.py pages                 # Cek status GitHub Pages
+python manage.py serve                 # Preview lokal (otomatis play lokal jika ada, else dari repo)
+python manage.py list                  # Lihat semua clip & repo penyimpanannya
+python manage.py status                # Cek kapasitas semua repo filem-data-* & disk lokal
+python manage.py sync                  # Tarik clips.json terbaru dari GitHub
+python manage.py delete -f "nama"      # Hapus clip dari repo GitHub & clips.json
+python manage.py cleanup               # Hapus sisa folder clip lokal yang sudah aman di GitHub
+python manage.py push-player -m "msg"  # Push perubahan kode player/script ke repo utama
 ```
+
+## Play Lokal vs Repo (Otomatis)
+- **Server lokal (`python manage.py serve`)**: cek folder lokal dulu → jika ada langsung putar **LOKAL** (`● LOKAL`), jika sudah dihapus lokal otomatis putar dari **REPO** (`● REPO`).
+- **GitHub Pages (`https://reynardmali7.github.io/filem/`)** atau double-click `index.html`: otomatis putar dari **REPO** masing-masing clip (`filem-data-1`, `filem-data-2`, dst.).

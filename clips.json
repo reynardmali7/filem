@@ -7,7 +7,7 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T08:48:19Z",
+  "generatedAt": "2026-12-17T08:48:38Z",
   "count": 1,
   "clips": [
     {
@@ -20,11 +20,16 @@
         "hls",
         "720p"
       ],
+      "repo": "reynardmali7/filem",
+      "branch": "main",
       "src": "sample-clip/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/sample-clip/index.m3u8",
       "thumbnail": "sample-clip/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem/main/sample-clip/thumb.jpg",
       "duration": 12.0,
       "durationLabel": "00:12",
       "segments": 3,
+      "fileCount": 6,
       "sizeMB": 3.61,
       "createdAt": "2026-12-17T08:33:28Z"
     }

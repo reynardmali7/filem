@@ -78,6 +78,9 @@ def git_push(
         commit_res = _run(["git", "commit", "-m", message])
         print(commit_res.stdout.strip())
 
+    # Sinkronkan jika clips.json sebelumnya diperbarui via GitHub API
+    _run(["git", "pull", "--rebase", "--autostash", "origin", "main"], check=False)
+
     push_res = _run(["git", "push", "-u", "origin", "main"])
     if push_res.stdout.strip():
         print(push_res.stdout.strip())

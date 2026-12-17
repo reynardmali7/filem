@@ -1,4 +1,4 @@
-"""Scan semua subfolder HLS (.m3u8) di root repo dan generate clips.json."""
+"""Registry manifest clips.json — mendukung multi-repo & clip yang sudah dihapus di lokal."""
 
 from __future__ import annotations
 
@@ -8,12 +8,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from scripts.github_api import (
+    DEFAULT_BRANCH,
+    DEFAULT_OWNER,
+    MAIN_REPO_NAME,
+    raw_github_url,
+)
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT_DIR / "clips.json"
 
-REPO_OWNER = "reynardmali7"
-REPO_NAME = "filem"
-REPO_BRANCH = "main"
+REPO_OWNER = DEFAULT_OWNER
+REPO_NAME = MAIN_REPO_NAME
+REPO_BRANCH = DEFAULT_BRANCH
 
 IGNORED_DIRS = {
     ".git",
@@ -84,15 +91,18 @@ def _parse_media_playlist(m3u8_path: Path) -> tuple[float, int]:
     return round(duration, 2), segments
 
 
-def _folder_size_bytes(folder: Path) -> int:
-    total = 0
+def _folder_stats(folder: Path) -> tuple[int, int]:
+    """Return (total_bytes, file_count)."""
+    total_bytes = 0
+    file_count = 0
     for item in folder.rglob("*"):
         if item.is_file():
+            file_count += 1
             try:
-                total += item.stat().st_size
+                total_bytes += item.stat().st_size
             except OSError:
                 pass
-    return total
+    return total_bytes, file_count
 
 
 def _format_duration(seconds: float) -> str:
@@ -104,65 +114,71 @@ def _format_duration(seconds: float) -> str:
     return f"{mins:02d}:{secs:02d}"
 
 
-def build_manifest(
-    root_dir: Path = ROOT_DIR,
-    manifest_path: Path = MANIFEST_PATH,
+def inspect_clip_folder(
+    folder: Path,
+    repo_full_name: str = f"{REPO_OWNER}/{REPO_NAME}",
+    branch: str = REPO_BRANCH,
 ) -> dict[str, Any]:
-    """Scan semua subfolder di root repo yang berisi .m3u8 lalu tulis clips.json."""
-    clips: list[dict[str, Any]] = []
+    """Bangun metadata 1 clip dari folder HLS lokal."""
+    playlist = _find_playlist(folder)
+    if playlist is None:
+        raise FileNotFoundError(f"Tidak ditemukan file .m3u8 di: {folder}")
 
-    for entry in sorted(root_dir.iterdir(), key=lambda p: p.name.lower()):
-        if not entry.is_dir():
-            continue
-        if entry.name.startswith(".") or entry.name.lower() in IGNORED_DIRS:
-            continue
+    folder_name = folder.name
+    meta_path = folder / "meta.json"
+    meta: dict[str, Any] = {}
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            meta = {}
 
-        playlist = _find_playlist(entry)
-        if playlist is None:
-            continue
+    duration_sec, segment_count = _parse_media_playlist(playlist)
+    size_bytes, file_count = _folder_stats(folder)
 
-        folder_name = entry.name
-        meta_path = entry / "meta.json"
-        meta: dict[str, Any] = {}
-        if meta_path.is_file():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                meta = {}
+    src_rel = f"{folder_name}/{playlist.relative_to(folder).as_posix()}"
+    thumb_rel: str | None = None
+    for candidate_name in THUMB_CANDIDATES:
+        cand = folder / candidate_name
+        if cand.is_file():
+            thumb_rel = f"{folder_name}/{candidate_name}"
+            break
 
-        duration_sec, segment_count = _parse_media_playlist(playlist)
-        size_bytes = _folder_size_bytes(entry)
+    owner, repo_short = repo_full_name.split("/", 1)
+    remote_url = raw_github_url(owner, repo_short, branch, src_rel)
+    remote_thumb = (
+        raw_github_url(owner, repo_short, branch, thumb_rel) if thumb_rel else None
+    )
 
-        thumb_rel: str | None = None
-        for candidate_name in THUMB_CANDIDATES:
-            cand = entry / candidate_name
-            if cand.is_file():
-                thumb_rel = cand.relative_to(root_dir).as_posix()
-                break
+    stat = playlist.stat()
+    default_created = datetime.fromtimestamp(
+        stat.st_mtime, tz=timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        stat = playlist.stat()
-        default_created = datetime.fromtimestamp(
-            stat.st_mtime, tz=timezone.utc
-        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "id": folder_name,
+        "folder": folder_name,
+        "title": str(meta.get("title") or _humanize_name(folder_name)),
+        "description": str(meta.get("description") or ""),
+        "tags": list(meta.get("tags") or []),
+        "repo": repo_full_name,
+        "branch": branch,
+        "src": src_rel,
+        "remoteUrl": remote_url,
+        "thumbnail": thumb_rel,
+        "remoteThumbnail": remote_thumb,
+        "duration": duration_sec,
+        "durationLabel": _format_duration(duration_sec),
+        "segments": segment_count,
+        "fileCount": file_count,
+        "sizeMB": round(size_bytes / (1024 * 1024), 2),
+        "createdAt": str(meta.get("createdAt") or default_created),
+    }
 
-        clips.append(
-            {
-                "id": folder_name,
-                "folder": folder_name,
-                "title": str(meta.get("title") or _humanize_name(folder_name)),
-                "description": str(meta.get("description") or ""),
-                "tags": list(meta.get("tags") or []),
-                "src": playlist.relative_to(root_dir).as_posix(),
-                "thumbnail": thumb_rel,
-                "duration": duration_sec,
-                "durationLabel": _format_duration(duration_sec),
-                "segments": segment_count,
-                "sizeMB": round(size_bytes / (1024 * 1024), 2),
-                "createdAt": str(meta.get("createdAt") or default_created),
-            }
-        )
 
-    payload = {
+def make_manifest_payload(clips: list[dict[str, Any]]) -> dict[str, Any]:
+    ordered = sorted(clips, key=lambda c: str(c.get("id", "")).lower())
+    return {
         "repo": {
             "owner": REPO_OWNER,
             "name": REPO_NAME,
@@ -172,9 +188,25 @@ def build_manifest(
             "githubUrl": f"https://github.com/{REPO_OWNER}/{REPO_NAME}",
         },
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "count": len(clips),
-        "clips": clips,
+        "count": len(ordered),
+        "clips": ordered,
     }
+
+
+def load_manifest(manifest_path: Path = MANIFEST_PATH) -> dict[str, Any]:
+    if manifest_path.is_file():
+        try:
+            return json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return make_manifest_payload([])
+
+
+def save_manifest(
+    clips: list[dict[str, Any]],
+    manifest_path: Path = MANIFEST_PATH,
+) -> dict[str, Any]:
+    payload = make_manifest_payload(clips)
     manifest_path.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -182,11 +214,64 @@ def build_manifest(
     return payload
 
 
+def upsert_clip_in_list(
+    existing_clips: list[dict[str, Any]],
+    clip_entry: dict[str, Any],
+) -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {
+        str(c.get("id")): c for c in existing_clips if c.get("id")
+    }
+    by_id[str(clip_entry["id"])] = clip_entry
+    return list(by_id.values())
+
+
+def build_manifest(
+    root_dir: Path = ROOT_DIR,
+    manifest_path: Path = MANIFEST_PATH,
+    preserve_remote: bool = True,
+) -> dict[str, Any]:
+    """Scan folder HLS lokal di root repo dan gabungkan dengan entry remote yang sudah ada."""
+    existing_map: dict[str, dict[str, Any]] = {}
+    if preserve_remote:
+        current = load_manifest(manifest_path)
+        for item in current.get("clips", []):
+            cid = item.get("id")
+            if cid:
+                # Lengkapi remoteUrl untuk entry lama jika belum ada
+                repo_full = item.get("repo") or f"{REPO_OWNER}/{REPO_NAME}"
+                branch = item.get("branch") or REPO_BRANCH
+                owner, rname = repo_full.split("/", 1)
+                if not item.get("remoteUrl") and item.get("src"):
+                    item["remoteUrl"] = raw_github_url(owner, rname, branch, item["src"])
+                if not item.get("remoteThumbnail") and item.get("thumbnail"):
+                    item["remoteThumbnail"] = raw_github_url(owner, rname, branch, item["thumbnail"])
+                item["repo"] = repo_full
+                item["branch"] = branch
+                existing_map[cid] = item
+
+    for entry in sorted(root_dir.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_dir():
+            continue
+        if entry.name.startswith(".") or entry.name.lower() in IGNORED_DIRS:
+            continue
+        if _find_playlist(entry) is None:
+            continue
+
+        prev = existing_map.get(entry.name, {})
+        repo_full = prev.get("repo") or f"{REPO_OWNER}/{REPO_NAME}"
+        branch = prev.get("branch") or REPO_BRANCH
+        existing_map[entry.name] = inspect_clip_folder(
+            entry, repo_full_name=repo_full, branch=branch
+        )
+
+    return save_manifest(list(existing_map.values()), manifest_path=manifest_path)
+
+
 if __name__ == "__main__":
     result = build_manifest()
-    print(f"Manifest diperbarui: {MANIFEST_PATH} ({result['count']} clip ditemukan)")
+    print(f"Manifest diperbarui: {MANIFEST_PATH} ({result['count']} clip)")
     for item in result["clips"]:
         print(
             f"  - [{item['folder']}] {item['title']} | {item['durationLabel']} "
-            f"| {item['segments']} segmen | {item['sizeMB']} MB -> {item['src']}"
+            f"| {item['segments']} segmen | {item['sizeMB']} MB | repo: {item['repo']}"
         )

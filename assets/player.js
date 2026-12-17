@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const MAIN_REPO_FULL = "reynardmali7/filem";
   const DEFAULT_REPO_RAW_BASE =
     "https://raw.githubusercontent.com/reynardmali7/filem/main/";
 
@@ -64,6 +65,19 @@
     return repoRawBase + encodePath(relPath);
   }
 
+  function getRemoteStreamUrl(clip) {
+    return clip.remoteUrl || toRepoRawUrl(clip.src);
+  }
+
+  function getRemoteThumbUrl(clip) {
+    if (clip.remoteThumbnail) return clip.remoteThumbnail;
+    return clip.thumbnail ? toRepoRawUrl(clip.thumbnail) : null;
+  }
+
+  function isExternalDataRepo(clip) {
+    return Boolean(clip.repo && clip.repo.toLowerCase() !== MAIN_REPO_FULL.toLowerCase());
+  }
+
   function setModeBadge(mode, detail = "") {
     const isLocal = mode === "LOKAL";
     sourceModeBadge.textContent = isLocal ? "● LOKAL" : "● REPO";
@@ -108,36 +122,44 @@
   }
 
   /**
-   * Cek sumber stream:
+   * Cek sumber stream (mendukung multi-repo filem-data-1, filem-data-2, ...):
    * - Jika dijalankan lokal (localhost/LAN) dan file lokal ada -> play LOKAL
-   * - Jika dijalankan di GitHub Pages / repo -> play dari REPO (fallback raw.githubusercontent jika Pages masih rebuild)
-   * - Jika dibuka langsung lewat file:// -> otomatis play dari REPO
+   * - Jika file lokal sudah dihapus / dijalankan di GitHub Pages / file:// -> play dari REPO (remoteUrl)
    */
-  async function resolveStream(relPath) {
-    const localUrl = toLocalUrl(relPath);
-    const repoUrl = toRepoRawUrl(relPath);
+  async function resolveStream(clip) {
+    const localUrl = toLocalUrl(clip.src);
+    const remoteUrl = getRemoteStreamUrl(clip);
+    const repoLabel = clip.repo || MAIN_REPO_FULL;
 
     if (isFileProtocol) {
-      return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (raw)" };
+      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
     }
 
     if (isLocalHost) {
       if (await urlExists(localUrl)) {
         return { url: localUrl, mode: "LOKAL", detail: "Lokal (server lokal)" };
       }
-      return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (fallback)" };
+      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
     }
 
-    // Dijalankan di repo / GitHub Pages / web hosting
-    if (await urlExists(localUrl)) {
-      return { url: localUrl, mode: "REPO", detail: "Repo (GitHub Pages)" };
+    // Dijalankan di GitHub Pages / web hosting
+    if (isExternalDataRepo(clip)) {
+      return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
     }
-    return { url: repoUrl, mode: "REPO", detail: "Repo GitHub (raw)" };
+
+    if (await urlExists(localUrl)) {
+      return { url: localUrl, mode: "REPO", detail: `Repo Pages (${repoLabel})` };
+    }
+    return { url: remoteUrl, mode: "REPO", detail: `Repo (${repoLabel})` };
   }
 
-  function resolveThumbnailUrl(relPath) {
-    if (!relPath) return null;
-    return isFileProtocol ? toRepoRawUrl(relPath) : toLocalUrl(relPath);
+  function resolveThumbnailUrl(clip) {
+    const remoteThumb = getRemoteThumbUrl(clip);
+    if (!clip.thumbnail && !remoteThumb) return null;
+    if (isFileProtocol) return remoteThumb;
+    if (isLocalHost) return clip.thumbnail ? toLocalUrl(clip.thumbnail) : remoteThumb;
+    if (isExternalDataRepo(clip)) return remoteThumb;
+    return clip.thumbnail ? toLocalUrl(clip.thumbnail) : remoteThumb;
   }
 
   function updateNavButtons() {
@@ -201,15 +223,16 @@
     highlightActivePlaylistItem();
 
     clipTitleEl.textContent = clip.title || clip.id;
-    clipDescEl.textContent = clip.description || `Folder: ${clip.folder || clip.id}/`;
+    clipDescEl.textContent =
+      clip.description || `Folder: ${clip.folder || clip.id}/ (${clip.repo || MAIN_REPO_FULL})`;
     metaResolutionEl.textContent = "Resolusi: —";
     metaDurationEl.textContent = `Durasi: ${clip.durationLabel || "—"}`;
     metaSegmentsEl.textContent = `Segmen: ${clip.segments ?? 0} (.ts)`;
     metaSizeEl.textContent = `Ukuran: ${clip.sizeMB ?? 0} MB`;
-    metaSourceEl.textContent = clip.src;
+    metaSourceEl.textContent = `${clip.repo || MAIN_REPO_FULL}/${clip.src}`;
     renderTags(clip.tags);
 
-    const posterUrl = resolveThumbnailUrl(clip.thumbnail);
+    const posterUrl = resolveThumbnailUrl(clip);
     if (posterUrl) {
       videoEl.poster = posterUrl;
     } else {
@@ -219,7 +242,7 @@
     destroyHls();
     showStatus("Mengecek sumber (lokal / repo)...");
 
-    const resolved = await resolveStream(clip.src);
+    const resolved = await resolveStream(clip);
     if (myToken !== loadToken) return;
 
     setModeBadge(resolved.mode, resolved.detail);
@@ -245,7 +268,7 @@
       hlsInstance.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
           if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-            showStatus(`Error jaringan saat memuat HLS (${resolved.mode}).`, true);
+            showStatus(`Error jaringan saat memuat HLS (${resolved.detail}).`, true);
           } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
             showStatus("Memulihkan error media...", true);
             hlsInstance.recoverMediaError();
@@ -307,15 +330,16 @@
       const thumbWrap = document.createElement("div");
       thumbWrap.className = "thumb-wrap";
 
-      const thumbUrl = resolveThumbnailUrl(clip.thumbnail);
+      const thumbUrl = resolveThumbnailUrl(clip);
+      const remoteThumb = getRemoteThumbUrl(clip);
       if (thumbUrl) {
         const img = document.createElement("img");
         img.src = thumbUrl;
         img.alt = clip.title || clip.id;
         img.loading = "lazy";
         img.onerror = () => {
-          if (clip.thumbnail && img.src !== toRepoRawUrl(clip.thumbnail)) {
-            img.src = toRepoRawUrl(clip.thumbnail);
+          if (remoteThumb && img.src !== remoteThumb) {
+            img.src = remoteThumb;
           }
         };
         thumbWrap.appendChild(img);
@@ -338,9 +362,10 @@
       title.className = "clip-item-title";
       title.textContent = clip.title || clip.id;
 
+      const repoShort = (clip.repo || MAIN_REPO_FULL).split("/").pop();
       const meta = document.createElement("div");
       meta.className = "clip-item-meta";
-      meta.textContent = `${clip.folder || clip.id}/ • ${clip.segments ?? 0} segmen • ${clip.sizeMB ?? 0} MB`;
+      meta.textContent = `${repoShort} • ${clip.segments ?? 0} seg • ${clip.sizeMB ?? 0} MB`;
 
       body.appendChild(title);
       body.appendChild(meta);
@@ -395,6 +420,7 @@
           c.folder,
           c.title,
           c.description,
+          c.repo,
           ...(Array.isArray(c.tags) ? c.tags : []),
         ]
           .join(" ")
