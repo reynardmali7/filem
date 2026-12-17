@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Raw source videos (keep raw MP4/MKV out of Git; only commit HLS clips/)
+raw_videos/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

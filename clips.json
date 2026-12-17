@@ -1,0 +1,23 @@
+{
+  "generatedAt": "2026-12-17T08:33:51Z",
+  "count": 1,
+  "clips": [
+    {
+      "id": "sample-clip",
+      "title": "Sample Clip — Uji Coba HLS",
+      "description": "Clip uji coba bawaan untuk memastikan player HLS (.m3u8 + .ts) berjalan lancar.",
+      "tags": [
+        "sample",
+        "hls",
+        "720p"
+      ],
+      "src": "clips/sample-clip/index.m3u8",
+      "thumbnail": "clips/sample-clip/thumb.jpg",
+      "duration": 12.0,
+      "durationLabel": "00:12",
+      "segments": 3,
+      "sizeMB": 3.61,
+      "createdAt": "2026-12-17T08:33:28Z"
+    }
+  ]
+}

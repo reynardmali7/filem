@@ -1,0 +1,10 @@
+{
+  "title": "Sample Clip — Uji Coba HLS",
+  "description": "Clip uji coba bawaan untuk memastikan player HLS (.m3u8 + .ts) berjalan lancar.",
+  "tags": [
+    "sample",
+    "hls",
+    "720p"
+  ],
+  "createdAt": "2026-12-17T08:33:28Z"
+}
