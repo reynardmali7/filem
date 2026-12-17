@@ -7,8 +7,8 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T18:29:21Z",
-  "count": 12,
+  "generatedAt": "2026-12-17T18:33:24Z",
+  "count": 13,
   "clips": [
     {
       "id": "akemi",
@@ -123,6 +123,25 @@
       "fileCount": 569,
       "sizeMB": 2641.97,
       "createdAt": "2026-12-17T18:21:44Z"
+    },
+    {
+      "id": "j2402",
+      "folder": "j2402",
+      "title": "j2402",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-13",
+      "branch": "main",
+      "src": "j2402/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-13/main/j2402/index.m3u8",
+      "thumbnail": "j2402/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-13/main/j2402/thumb.jpg",
+      "duration": 1629.87,
+      "durationLabel": "27:10",
+      "segments": 359,
+      "fileCount": 362,
+      "sizeMB": 1191.74,
+      "createdAt": "2026-12-17T18:29:40Z"
     },
     {
       "id": "j2418",
