@@ -7,8 +7,8 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T15:15:26Z",
-  "count": 7,
+  "generatedAt": "2026-12-17T15:24:27Z",
+  "count": 8,
   "clips": [
     {
       "id": "akemi",
@@ -47,6 +47,25 @@
       "fileCount": 306,
       "sizeMB": 1529.78,
       "createdAt": "2026-12-17T14:59:36Z"
+    },
+    {
+      "id": "j1893",
+      "folder": "j1893",
+      "title": "j1893",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-8",
+      "branch": "main",
+      "src": "j1893/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-8/main/j1893/index.m3u8",
+      "thumbnail": "j1893/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-8/main/j1893/thumb.jpg",
+      "duration": 3140.73,
+      "durationLabel": "52:21",
+      "segments": 672,
+      "fileCount": 675,
+      "sizeMB": 3208.14,
+      "createdAt": "2026-12-17T15:15:48Z"
     },
     {
       "id": "j2075",
