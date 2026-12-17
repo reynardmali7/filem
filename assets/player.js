@@ -87,6 +87,11 @@
     metaSourceModeEl.textContent = `Sumber: ${detail || mode}`;
   }
 
+  function withCacheBust(url) {
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}t=${Date.now()}`;
+  }
+
   function showStatus(message, isError = false) {
     if (!message) {
       statusEl.classList.add("hidden");
@@ -271,7 +276,7 @@
         fragLoadingRetryDelay: 1000,
       });
 
-      hlsInstance.loadSource(resolved.url);
+      hlsInstance.loadSource(withCacheBust(resolved.url));
       hlsInstance.attachMedia(videoEl);
 
       hlsInstance.on(window.Hls.Events.FRAG_BUFFERED, () => {
@@ -300,7 +305,7 @@
         }
       });
     } else if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
-      videoEl.src = resolved.url;
+      videoEl.src = withCacheBust(resolved.url);
       videoEl.addEventListener(
         "loadedmetadata",
         () => {
@@ -552,7 +557,7 @@
   async function fetchManifest() {
     if (!isFileProtocol) {
       try {
-        const resp = await fetch("./clips.json", { cache: "no-store" });
+        const resp = await fetch(withCacheBust("./clips.json"), { cache: "no-store" });
         if (resp.ok) {
           return await resp.json();
         }
@@ -561,7 +566,7 @@
       }
     }
 
-    const repoResp = await fetch(DEFAULT_REPO_RAW_BASE + "clips.json", {
+    const repoResp = await fetch(withCacheBust(DEFAULT_REPO_RAW_BASE + "clips.json"), {
       cache: "no-store",
     });
     if (!repoResp.ok) {
@@ -576,7 +581,7 @@
       : ["./live_previews.json", DEFAULT_REPO_RAW_BASE + "live_previews.json"];
     for (const u of urls) {
       try {
-        const resp = await fetch(u, { cache: "no-store" });
+        const resp = await fetch(withCacheBust(u), { cache: "no-store" });
         if (resp.ok) {
           const parsed = await resp.json();
           if (Array.isArray(parsed.clips)) return parsed.clips;
