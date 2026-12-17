@@ -7,8 +7,8 @@
     "rawUrl": "https://raw.githubusercontent.com/reynardmali7/filem/main/",
     "githubUrl": "https://github.com/reynardmali7/filem"
   },
-  "generatedAt": "2026-12-17T12:01:27Z",
-  "count": 2,
+  "generatedAt": "2026-12-17T12:06:03Z",
+  "count": 3,
   "clips": [
     {
       "id": "j3332",
@@ -51,6 +51,25 @@
       "fileCount": 6,
       "sizeMB": 3.61,
       "createdAt": "2026-12-17T08:33:28Z"
+    },
+    {
+      "id": "tes turbo",
+      "folder": "tes turbo",
+      "title": "tes turbo",
+      "description": "",
+      "tags": [],
+      "repo": "reynardmali7/filem-data-1",
+      "branch": "main",
+      "src": "tes turbo/index.m3u8",
+      "remoteUrl": "https://raw.githubusercontent.com/reynardmali7/filem-data-1/main/tes%20turbo/index.m3u8",
+      "thumbnail": "tes turbo/thumb.jpg",
+      "remoteThumbnail": "https://raw.githubusercontent.com/reynardmali7/filem-data-1/main/tes%20turbo/thumb.jpg",
+      "duration": 16.0,
+      "durationLabel": "00:16",
+      "segments": 8,
+      "fileCount": 11,
+      "sizeMB": 0.88,
+      "createdAt": "2026-12-17T12:05:45Z"
     }
   ]
 }
