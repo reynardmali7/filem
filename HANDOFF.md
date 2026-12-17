@@ -166,6 +166,7 @@ python manage.py push-player -m "pesan" # Push HANYA kode player/script (allowli
 5. **Packfile `.git/objects/pack` bersifat read-only di Windows:** selalu hapus temp clone memakai `_rmtree_force` (`os.chmod(..., stat.S_IWRITE)`).
 6. **Jangan mengubah `clips.json` di repo utama saat proses upload lama masih berjalan** *(untuk script versi terbaru sudah aman karena `clips.json` diambil ulang SHA-nya tepat sebelum `PUT`)*.
 7. **Setelah update `index.html` atau `assets/player.js`**, naikkan query `?v=N` di `index.html` agar browser tidak memakai cache JS/CSS lama.
+8. **Dilarang memakai `git commit` pada shallow blobless clone (`--filter=blob:none`) di `scripts/turbo_upload.py`:** `git commit` memanggil `write-tree` tanpa `--missing-ok`, yang memicu promisor lazy-fetch dan mengunduh ulang seluruh `.ts` lama setiap kali workspace di-reset (menyebabkan timeout 180s mulai batch ke-10). Wajib gunakan plumbing `git write-tree --missing-ok` + `git commit-tree` + `git update-ref` dengan `GIT_NO_LAZY_FETCH=1`.
 
 ---
 

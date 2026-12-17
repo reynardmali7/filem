@@ -115,6 +115,7 @@ def _prepare_blobless_workspace(
         timeout=180,
     )
 
+    no_fetch_env = {**git_env, "GIT_NO_LAZY_FETCH": "1"}
     # Nonaktifkan kompresi zlib & delta pada video .ts (sudah terkompresi H.264 -> jauh lebih cepat!)
     configs = [
         ["git", "config", "core.compression", "0"],
@@ -129,7 +130,7 @@ def _prepare_blobless_workspace(
         ["git", "read-tree", "HEAD"],
     ]
     for cfg in configs:
-        _run_git(cfg, cwd=workdir, env=git_env, timeout=60)
+        _run_git(cfg, cwd=workdir, env=no_fetch_env, timeout=60)
 
 
 def upload_folder_turbo(
@@ -174,6 +175,8 @@ def upload_folder_turbo(
 
     repo_url = f"https://github.com/{gh.owner}/{repo_name}.git"
     git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    # Blokir promisor lazy-fetch setelah clone agar Git TIDAK PERNAH mengunduh ulang .ts lama!
+    no_fetch_env = {**git_env, "GIT_NO_LAZY_FETCH": "1"}
 
     total_uploaded = 0
     total_bytes_uploaded = 0
@@ -205,14 +208,14 @@ def upload_folder_turbo(
                 rel_paths.append(repo_rel)
 
             if rel_paths:
-                _run_git(["git", "add", "-f", "--", *rel_paths], cwd=workdir, env=git_env, timeout=300)
+                _run_git(["git", "add", "-f", "--", *rel_paths], cwd=workdir, env=no_fetch_env, timeout=300)
 
             is_final = plan.index == plan.total_batches
             if is_final and stale_remote:
                 _run_git(
                     ["git", "rm", "--cached", "--ignore-unmatch", "--", *stale_remote],
                     cwd=workdir,
-                    env=git_env,
+                    env=no_fetch_env,
                     timeout=120,
                 )
 
@@ -220,7 +223,32 @@ def upload_folder_turbo(
                 f"Upload {remote_folder_name} "
                 f"(turbo {plan.index}/{plan.total_batches}: {len(plan.files)} files, {batch_mb:.2f} MB)"
             )
-            _run_git(["git", "commit", "-m", msg], cwd=workdir, env=git_env, timeout=180)
+            # Gunakan git plumbing (write-tree --missing-ok + commit-tree + update-ref)
+            # alih-alih 'git commit' agar Git TIDAK memicu promisor lazy-fetch blob .ts lama!
+            tree_sha = _run_git(
+                ["git", "write-tree", "--missing-ok"],
+                cwd=workdir,
+                env=no_fetch_env,
+                timeout=120,
+            ).stdout.strip()
+            parent_sha = _run_git(
+                ["git", "rev-parse", "HEAD"],
+                cwd=workdir,
+                env=no_fetch_env,
+                timeout=60,
+            ).stdout.strip()
+            commit_sha = _run_git(
+                ["git", "commit-tree", tree_sha, "-p", parent_sha, "-m", msg],
+                cwd=workdir,
+                env=no_fetch_env,
+                timeout=120,
+            ).stdout.strip()
+            _run_git(
+                ["git", "update-ref", f"refs/heads/{branch}", commit_sha, parent_sha],
+                cwd=workdir,
+                env=no_fetch_env,
+                timeout=60,
+            )
 
             # Push biner dengan auto-retry + backoff bila ada gangguan jaringan sesaat
             for attempt in range(1, max_retries + 1):
@@ -228,7 +256,7 @@ def upload_folder_turbo(
                     _run_git(
                         ["git", "push", "origin", branch],
                         cwd=workdir,
-                        env=git_env,
+                        env=no_fetch_env,
                         timeout=600,
                     )
                     break
